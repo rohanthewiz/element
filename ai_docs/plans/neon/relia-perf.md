@@ -2,9 +2,21 @@
 
 ## Goal Description
 
-Improve **reliability** (eliminating panics, concurrency races, memory leaks, and ARIA/URL edge-case bugs) and **rendering performance** (eliminating ~80–95% of heap allocations on pooled renders and removing the single largest CPU bottleneck) across the `element` core library and `components/` package — with **zero breaking changes** to the public API and full **yaegi WASM playground compatibility**.
+Improve **reliability** (eliminating panics, concurrency races, memory leaks, and ARIA/URL edge-case bugs) and **rendering performance** (eliminating ~80–95% of heap allocations on pooled renders and removing the single largest CPU bottleneck) across the `element` core library and `components/` package — with **no breaking changes to the public API** (one deliberate output change: `Pagination.BaseURL` stops going through `fmt`, see Phase 4) and full **yaegi WASM playground compatibility** (currently broken — see Phase 0).
+
+### Review Revisions (2026-12-14)
+
+The plan was reviewed against the code; these corrections are folded in below:
+- **Phase 0 added:** the playground cannot load current sources (`html` missing from the yaegi symbols). Fix lands first, on its own.
+- **Escape analysis:** a second leak (`fmt.Sprintf("%q", items)` in `normalizeAttrPairs`) also forces attribute slices onto the heap; the zero-alloc target depends on fixing it.
+- **Shared `*debugInfo`:** the element and its map entries share one pointer, so issue writes must happen under the lock, snapshots must deep-copy, and the proposed "append instead of overwrite" merge is dropped (it would duplicate issues).
+- **Void-tag `.T()`/`.TE()`/`.F()`:** keep writing the text (consistent with `.R()`, which cannot suppress children); only the 0-arg false positive is fixed.
+- **`arrayAttrs`** is not dead: it carries the `"t"` pseudo-element (`b.Ele("t", ...)`, `New(s, "t", ...)`); that behaviour is kept.
+- **Pool cap** raised from 64 KiB to 1 MiB; **`WriteTo`** included; **debug-location**, `"t"`, and `TE`-equivalence tests added; the playground check now runs the snippets instead of an empty `go test`.
 
 ### Measured Baselines (Apple M1 Pro, `go test -bench=. -benchmem`)
+
+Re-measured 2026-12-14 on an Apple M3: allocs/op are identical (7 / 62 / 13 / 13 / 7) and B/op matches within 1 byte, so the baselines stand.
 
 | Benchmark | Current ns/op | Current B/op | Current allocs/op | Target allocs/op |
 |---|---:|---:|---:|---:|
@@ -15,33 +27,33 @@ Improve **reliability** (eliminating panics, concurrency races, memory leaks, an
 | `BenchmarkAttrValueNoQuote` | 308 | 520 | 7 | ≤ 4 |
 
 Profiling (`pprof` + `go build -gcflags='-m'`) established three root causes behind current overhead:
-1. **`normalizeAttrPairs` accounts for 79.2% of all allocated objects**, allocating a `[]string` slice on every element even with zero attributes, while flow-insensitive escape analysis on `concerns.UpsertConcern(..., el)` forces caller variadic `attrs...` slices onto the heap.
-2. **`Element` is 144 bytes (18 words)** due to always-carried debug fields and a dead `arrayAttrs` slice, forcing stack spills on every `New`/`R`/`T`/`TE`/`F` call instead of passing in registers.
+1. **`normalizeAttrPairs` accounts for 79.2% of all allocated objects**, allocating a `[]string` slice on every element even with zero attributes. Separately, two flow-insensitive escapes force every caller's variadic `attrs...` slice onto the heap:
+   - `concerns.UpsertConcern(..., el)` stores the whole `Element` in a global map.
+   - The odd-count debug message passes the slice itself to `fmt.Sprintf("%q", items)` (`go build -gcflags=-m`: `helpers.go:59: items escapes to heap`, `leaking param: items`). Escape analysis does not care that this branch only runs for odd counts, so this leak alone defeats the zero-alloc goal unless it is fixed (Phase 1, `helpers.go` item 2).
+2. **`Element` is 144 bytes (18 words)** due to always-carried debug fields and the `arrayAttrs` slice, so every by-value `New`/`R`/`T`/`TE`/`F` call copies 18 words. At 80 bytes (10 words) the copy roughly halves everywhere; on arm64 (16 integer argument registers) the receiver also fits in registers, on amd64 (9) it is still passed on the stack.
 3. **`IsSingleTag()` performs a runtime map hash lookup (`mapaccess2_faststr`) twice per element**, consuming ~16% of active rendering CPU.
 
 ---
 
-## User Review Required
+## Decisions (resolved in review)
 
 > [!IMPORTANT]
-> **Two small API/compatibility decisions to confirm before execution:**
+> 1. **`Builder.WriteTo(w io.Writer)`, `Grow(n int)`, `Len() int`: include all three.**
+>    - `WriteTo(w io.Writer) (int64, error)` adds an `"io"` import to `builder.go`. Phase 0 already has to edit [playground/wasm/symbols/gen.sh](../../../playground/wasm/symbols/gen.sh) to add `html`, so `io` goes in at the same time (small WASM binary growth).
 >
-> 1. **`Builder.WriteTo(w io.Writer)` & `Builder.Grow(n int)`:**
->    - Adding `Grow(n int)` and `Len() int` needs no new imports.
->    - Adding `WriteTo(w io.Writer) (int64, error)` adds an `"io"` import to `builder.go`, which also requires adding `io` to [playground/wasm/symbols/gen.sh](file:///Users/RAllison3/projs/go/element/playground/wasm/symbols/gen.sh) and regenerating the playground symbol table (small WASM binary growth).
->    - **Recommendation:** Include `Grow(n int)` and `Len() int` now; include `WriteTo(w io.Writer)` only if you want `io` added to playground symbols (otherwise skip `WriteTo` for this pass).
->
-> 2. **Single-tag `.T()` / `.TE()` / `.F()` behavior:**
->    - Currently, `b.Br().T("oops")` writes `<br>oops` to the buffer *before* `el.R(nil)` checks `IsSingleTag()`, and `b.Br().T()` (0 args) falsely logs a 1-child debug concern.
->    - Under this plan, `.T()` / `.TE()` / `.F()` check `IsSingleTag()` first (matching `.R()`), writing nothing and logging a debug concern only when content arguments are actually passed. No existing tests call `.T()`/`.TE()`/`.F()` on void tags.
+> 2. **Single-tag `.T()` / `.TE()` / `.F()`: keep writing the text; fix only the false debug concern.**
+>    - Today `b.Br().T("oops")` writes `<br>oops`, and `b.Br().T()` (0 args) falsely logs a 1-child debug concern because `T` always passes one `Text(...)` result to `R`.
+>    - The original proposal (write nothing on void tags, "matching `.R()`") was rejected: `.R()` cannot suppress anything, because its arguments are evaluated before it runs, so `b.Br().R(b.Span().T("x"))` already emits `<br><span>x</span>`. Dropping `T`'s text would make `T` inconsistent with `R` and silently lose content in production, while `<br>oops` is valid HTML (the text is a sibling).
+>    - New behaviour: on a void tag, `.T()` / `.TE()` / `.F()` write their text after the tag exactly as today, write no closing tag, and log a debug concern only when content was actually passed (`len(texts) > 0`; for `F`, `format != ""`). No existing code or tests call `.T()`/`.TE()`/`.F()` on void tags.
 
 ---
 
 ## Open Questions
 
 > [!NOTE]
-> - Should we include `Builder.WriteTo(w io.Writer)` (and update `playground/wasm/symbols/gen.sh` with `io`), or stick strictly to zero new stdlib imports (`Grow` + `Len` only)?
-> - Should we re-stage/rebuild `playground/ele.wasm` via `playground/build.sh` as part of this task, or only verify native `go test` across `.`, `./components`, and `./examples/...`?
+> Both earlier questions are resolved:
+> - `WriteTo` is included (see Decisions 1).
+> - `playground/ele.wasm` is rebuilt as part of this work: it cannot run current sources (Phase 0), so re-stage, run every snippet natively, and rebuild (Verification step 5).
 
 ---
 
@@ -68,13 +80,25 @@ flowchart LR
 
 ## Proposed Changes
 
-Changes are grouped into **4 independent, logically ordered phases** so each phase can be verified and benchmarked cleanly.
+Changes are grouped into **a Phase 0 prerequisite plus 4 independent, logically ordered phases** so each phase can be verified and benchmarked cleanly.
+
+---
+
+### Phase 0: Unbreak the Playground (prerequisite, separate commit)
+
+The playground cannot load the current sources. The `TE` commit (bab73b8) added `import "html"` to `element.go` and `builder_funcs.go`, and `components/multi_checkbox.go` imports it too, but `html` is not in the yaegi symbol table. Verified 2026-12-14: after `./playground/build.sh stage`, `go run . snippets/01_hello/main.go` fails with `import "html" error: unable to find source related to: "html"`. A wasm built from sources staged before bab73b8 still works; a fresh build compiles but fails on every snippet.
+
+#### [MODIFY] [playground/wasm/symbols/gen.sh](../../../playground/wasm/symbols/gen.sh)
+1. Add `html` and `io` (for `Builder.WriteTo`) to the package list and regenerate the extracts with `./gen.sh`.
+2. Confirm every snippet runs (Verification step 5), including `07_table`, which loads the whole `components` package and so covers `multi_checkbox.go`'s `html` import.
+
+Removing `html` from `element.go` / `builder_funcs.go` in Phases 1–2 is therefore a performance change only, not a compatibility requirement. `multi_checkbox.go` keeps its `html` import.
 
 ---
 
 ### Phase 1: Core Element Layout, Zero-Alloc Fast Path & Single-Tag Switch
 
-#### [MODIFY] [element.go](file:///Users/RAllison3/projs/go/element/element.go)
+#### [MODIFY] [element.go](../../../element.go)
 1. **Replace `singleTags` map lookup with inlineable `isSingleTag(name string) bool` switch** (keep `IsSingleTag()` method calling `isSingleTag(el.name)`). Remove the redundant `if !el.IsSingleTag()` check inside `close()` (which is only invoked after `IsSingleTag()` already returned `false`).
 2. **Slim down `Element` and isolate debug metadata into `*debugInfo`:**
    ```go
@@ -95,9 +119,9 @@ Changes are grouped into **4 independent, logically ordered phases** so each pha
    	hasClass  bool
    }
    ```
-   - Drop dead `arrayAttrs` field (only ever used by `Text()` and `New(s, "t", ...)`).
+   - Drop the `arrayAttrs` field. It is **not** dead: it carries the `"t"` pseudo-element, which is public behaviour (`b.Ele("t", "a", "b")` and `New(s, "t", "a", "b")` write `ab` verbatim). `newElement` must keep that path: when the lowered name is `"t"`, write `attrs` straight to `s` and return an `Element{sb: s, name: "t"}` (still a single tag, so `.R()` stays a no-op). Covered by a new test.
    - Move `details()` / `detailsHtml()` onto `*debugInfo`.
-   - `New(s, el, attrs...)` delegates to `newElement(...)` while keeping exact `serr.FrameLevels.FrameLevel3` caller attribution when called via `(*Builder).*` methods (capture `serr.FunctionName`/`FunctionLoc` at the same stack depth in `newElement` and `newElementWithClass`).
+   - `New(s, el, attrs...)` delegates to `newElement(...)` while keeping exact `serr.FrameLevels.FrameLevel3` caller attribution when called via `(*Builder).*` methods (capture `serr.FunctionName`/`FunctionLoc` at the same stack depth in `newElement` and `newElementWithClass`). Delegating from `New` adds a stack frame for direct `New` callers and for the `b.Ele` closure, so pass the frame level into `newElement` (or capture it in `New` itself) rather than assuming one depth fits all. Nothing tests debug locations today; a new test pins them for `b.Div`, `b.DivClass`, `b.Ele` and `New`.
 3. **Add `newElementWithClass(s *bytes.Buffer, el, class string, debug bool, attrs []string) Element`:**
    - Fast path (`!debug`, no `"class"` key in `attrs`, no duplicate keys in `attrs`): sets `e.hasClass = true`, `e.class = class`, `e.attrPairs = attrs` (0 heap allocations!).
    - Fallback (`"class"` overridden in `attrs`, duplicate keys, or `debug`): builds normalized `pairs` starting with `"class", class` and upserting remaining pairs so duplicate last-wins at first position is preserved identically.
@@ -105,12 +129,12 @@ Changes are grouped into **4 independent, logically ordered phases** so each pha
 4. **Nil-safe `close()` and direct `Text()`, `T()`, `TE()`, `F()`:**
    - Guard `if el.sb != nil` in `close()`.
    - `Text(s, texts...)`: write `texts` directly to `s` without constructing an `Element`.
-   - `Element.T(texts...)`: check `IsSingleTag()` first, write `texts` straight to `el.sb`, call `el.close()`, and update `concernClosedTag` only if `el.dbg != nil` (eliminates 2 atomic loads and the `[]any{nil}` variadic call to `R`).
-   - `Element.TE(texts...)`: same direct path using new zero-alloc `writeEscapedHTML(el.sb, t)` helper (matching `html.EscapeString` byte-for-byte for `&`, `<`, `>`, `"`, `'`, and removing the `"html"` import from `element.go` for cleaner yaegi compatibility!).
-   - `Element.F(format, args...)`: check `IsSingleTag()` first, call `fmt.Fprintf(el.sb, format, args...)` directly (no intermediate `fmt.Sprintf` string allocation), then close.
+   - `Element.T(texts...)`: write `texts` straight to `el.sb`. Then, on a void tag, log a debug concern only if `len(texts) > 0` and return without a closing tag (see Decisions 2); otherwise call `el.close()` and update `concernClosedTag` only if `el.dbg != nil` (eliminates 2 atomic loads and the `[]any{nil}` variadic call to `R`).
+   - `Element.TE(texts...)`: same direct path using new zero-alloc `writeEscapedHTML(el.sb, t)` helper (matching `html.EscapeString` byte-for-byte: `&`→`&amp;`, `<`→`&lt;`, `>`→`&gt;`, `"`→`&#34;`, `'`→`&#39;`). This removes the `"html"` import from `element.go`; that is a performance win only, since Phase 0 makes `html` available to the playground anyway.
+   - `Element.F(format, args...)`: call `fmt.Fprintf(el.sb, format, args...)` directly (no intermediate `fmt.Sprintf` string allocation); then the same void-tag rule as `T` (concern only if `format != ""`), else close.
    - `Element.R(args...)`: check `el.dbg != nil` instead of `IsDebugMode()` (eliminating 2–3 atomic loads per element and respecting silent builders), delegate debug child validation to an unexported helper `checkDebugChildren(args)` that escapes raw unwrapped non-`Element` child values via `escapeHTMLString` so debug output is safe against HTML injection, and remove the redundant `arg.(Element)` assertion on line 178.
 
-#### [MODIFY] [helpers.go](file:///Users/RAllison3/projs/go/element/helpers.go)
+#### [MODIFY] [helpers.go](../../../helpers.go)
 1. **Nil-safe `Element.String()` and `Element.S()`:** return `""` if `el.sb == nil`.
 2. **Zero-alloc `normalizeAttrPairs` fast path:**
    - Accept `dbg *debugInfo` instead of value-copied `Element` (fixing the lost odd-attribute issue bug!).
@@ -120,15 +144,17 @@ Changes are grouped into **4 independent, logically ordered phases** so each pha
      - `len(items) >= 4 && !hasDuplicateAttrKey(items)` → return `items` (0 allocs).
      - Otherwise allocate and deduplicate with `upsertPair`.
    - When `debug`: allocate `len(items)+2`, deduplicate, append `"data-ele-id", dbg.id`.
+   - **Odd-count message must not take `items` itself.** Today `fmt.Sprintf("... %q dropping %q", items, ...)` makes `items` escape on every call (see Root cause 1). Build the message only when `debug`, from a copy: `shown := append([]string(nil), items...)`, then `fmt.Sprintf(..., shown, ...)`. Use `append` rather than `slices.Clone`, because `slices` is not in the playground symbol table. Verification step 2 checks that `items` no longer leaks.
+   - Elements passed directly as `R` children (for example `b.Img("src", x)` inside `R(...)`) are converted to `any`, so their attribute slices still go to the heap at that call site. That is expected and outside the zero-alloc target.
 3. **Add `writeEscapedHTML(sb *bytes.Buffer, s string)` and `escapeHTMLString(s string) string`** (zero-alloc buffer writer for `TE`, plus string form for debug HTML escaping).
 4. **Update `IsSingleTag()`** to call `isSingleTag(el.name)` (`switch` statement).
 5. **Simplify `genRandomId`** to use `base64.RawURLEncoding.EncodeToString` (eliminates `strings.TrimRight(b64, "=")`).
 
-#### [MODIFY] [builder_elements.go](file:///Users/RAllison3/projs/go/element/builder_elements.go)
+#### [MODIFY] [builder_elements.go](../../../builder_elements.go)
 1. **`(*Builder).Html`:** Replace `b.Text("<!DOCTYPE html>")` (which allocates through the `textFunc` closure field) with `b.s.WriteString("<!DOCTYPE html>")`.
 2. Route builder element methods through `newElement(b.s, "<tag>", !b.noDebug && IsDebugMode(), attrPairs)` so silent builders (`DebugShow`) never touch global `debugMode` and frame depth stays `FrameLevel3`.
 
-#### [MODIFY] [builder_elements_with_class.go](file:///Users/RAllison3/projs/go/element/builder_elements_with_class.go)
+#### [MODIFY] [builder_elements_with_class.go](../../../builder_elements_with_class.go)
 1. Replace `New(b.s, "<tag>", append([]string{"class", class}, attrPairs...)...)` across all `*Class` methods with `newElementWithClass(b.s, "<tag>", class, !b.noDebug && IsDebugMode(), attrPairs)`.
    - Eliminates 2–3 heap allocations per `*Class` call while preserving exact attribute order, duplicate-key last-wins, `HasAttribute`, and `FrameLevel3` debug locations.
 
@@ -136,36 +162,40 @@ Changes are grouped into **4 independent, logically ordered phases** so each pha
 
 ### Phase 2: Builder, Pool, Component & Debug Mode Reliability
 
-#### [MODIFY] [builder.go](file:///Users/RAllison3/projs/go/element/builder.go)
+#### [MODIFY] [builder.go](../../../builder.go)
 1. Embed `buf bytes.Buffer` by value inside `Builder` and point `b.s = &b.buf` (after `b.buf.Grow(256)`), removing 1 heap allocation per `NewBuilder()`.
 2. Add unexported `noDebug bool` field and `newSilentBuilder() *Builder` helper for `DebugShow()`.
-3. Add `Len() int` and `Grow(n int)` convenience methods on `*Builder` (and `WriteTo(w io.Writer) (int64, error)` if approved in User Review).
+3. Add `Len() int`, `Grow(n int)` and `WriteTo(w io.Writer) (int64, error)` on `*Builder` (Decisions 1; `io` is added to the playground symbols in Phase 0).
 
-#### [MODIFY] [builder_funcs.go](file:///Users/RAllison3/projs/go/element/builder_funcs.go)
+#### [MODIFY] [builder_funcs.go](../../../builder_funcs.go)
 1. **`Builder.F`:** Use `fmt.Fprintf(b.s, format, args...)` directly instead of `b.WriteString(fmt.Sprintf(...))`.
 2. **`Builder.TE`:** Use `writeEscapedHTML(b.s, str)` directly instead of `b.WriteString(html.EscapeString(str))` (0 allocs; removes `"html"` import).
 3. **Nil-component guards:** Skip `nil` entries in `Builder.RenderComps` and guard `if body != nil` in `Builder.HtmlPage`.
 
-#### [MODIFY] [builder_pool.go](file:///Users/RAllison3/projs/go/element/builder_pool.go)
-1. Add `const maxPooledBufferCap = 64 * 1024` (64 KiB).
+#### [MODIFY] [builder_pool.go](../../../builder_pool.go)
+1. Add `const maxPooledBufferCap = 1 << 20` (1 MiB). 64 KiB was proposed first but is too low: many full HTML pages are larger, and those builders would never be pooled, so every request would regrow its buffer from 256 bytes. 1 MiB still keeps a one-off huge render from staying pinned in the pool.
 2. In `ReleaseBuilder(b)`: if `b.s.Cap() > maxPooledBufferCap`, do not return `b` to `builderPool` so GC reclaims oversized buffers.
 3. In `AcquireBuilder()`: defensively call `b.Reset()` before returning.
 
-#### [MODIFY] [component.go](file:///Users/RAllison3/projs/go/element/component.go)
+#### [MODIFY] [component.go](../../../component.go)
 1. Guard `if comp != nil` in `RenderComponents`.
 
-#### [MODIFY] [component_cached.go](file:///Users/RAllison3/projs/go/element/component_cached.go)
+#### [MODIFY] [component_cached.go](../../../component_cached.go)
 1. Guard `if c.comp == nil { return }` in `Render`.
 2. Replace `sync.Once` with `done atomic.Bool` + `mu sync.Mutex` + `init()` helper using `AcquireBuilder()` + `defer ReleaseBuilder(cb)`:
    - Prevents panic-poisoning (if `c.comp.Render` panics on first call, `done` stays `false` instead of permanently caching empty bytes).
    - Preserves lock-free atomic fast path on steady-state renders.
    - Reuses a pooled builder for the one-time render instead of allocating a fresh `NewBuilder()`.
 
-#### [MODIFY] [element_debug.go](file:///Users/RAllison3/projs/go/element/element_debug.go)
+#### [MODIFY] [element_debug.go](../../../element_debug.go)
 > **Yaegi compatibility preserved:** Keep `_ "embed"`, both `//go:embed assets/debug_table.{js,css}` var declarations, and `\tclear(con.cmap)` verbatim so `playground/wasm/runner/runner.go`'s `elementCompat` continues to match without modification.
 1. Store `cmap map[string]*debugInfo` instead of `map[string]Element` — **eliminates the `*bytes.Buffer` memory leak** and prevents `Element.attrPairs`/`sb` escape.
-2. In `UpsertConcern`: for `concernOther`, if an entry already exists for `key`, append new issues instead of overwriting (matching the doc comment and preserving odd-attribute + child issues together).
-3. In `DebugShow()`:
+2. **One shared `*debugInfo`, so no append-merge.** The element, its open-tag entry and its `concernOther` entry all point at the same `debugInfo`. That alone fixes the lost-issue bug (today `normalizeAttrPairs` appends the odd-attribute issue to a *copy* of the `Element`, and `R` later overwrites the map entry with an element that lacks it). The originally proposed "append new issues to the existing entry" would now duplicate issues, because the stored entry is the very pointer being appended to. `concernOther` just stores the pointer.
+3. **Issue writes and snapshots go through the lock.** Because `DebugShow` can read the same `debugInfo` another goroutine is still rendering:
+   - Replace direct `el.issues = append(...)` with `concerns.addIssue(dbg, issue)`, which appends to `dbg.issues` and stores the `concernOther` entry in one locked step.
+   - `snapshot()` copies each `debugInfo` by value and clones its `issues` slice under the lock, so `DebugShow` never touches a live pointer.
+   - `name`, `id`, `function` and `location` are written once in `newElement` before the pointer is first stored under the lock, so they can be read without it.
+4. In `DebugShow()`:
    - **Remove `debugMode.Store(false)` / `defer debugMode.Store(true)`** — use `newSilentBuilder()` instead! Eliminates all concurrent debug-mode false-positive unclosed-tag races and `DebugShow`/`DebugClear` races.
    - **Deterministic ordering:** Sort `dedupedConcerns` keys with `sort.Strings(keys)` once and iterate `keys` for stdout, Markdown, and HTML views so all three match identically.
    - **Fix Markdown tab & escaping:** Write plain Markdown (`el.details()` instead of `el.detailsHtml()`) using `fmt.Fprintf(&markdownContent, ...)`, and render `<pre id="markdown-content-pre">` with `.TE(...)` instead of `.T(...)`.
@@ -175,9 +205,9 @@ Changes are grouped into **4 independent, logically ordered phases** so each pha
 
 ### Phase 3: `PrettyHTML` Hardening & Performance
 
-#### [MODIFY] [helpers.go](file:///Users/RAllison3/projs/go/element/helpers.go)
+#### [MODIFY] [helpers.go](../../../helpers.go)
 Rewrite `PrettyHTML(html string) string` keeping 100% compatibility with existing `TestBuilder_Pretty` assertions while fixing all crash/corruption/perf issues:
-1. **Zero-panic depth clamping:** `if depth > 0 { depth-- }` on closing tags, plus `writeIndent(&result, depth)` helper writing from a 32-space constant string (0 allocs, never panics on negative depth).
+1. **Zero-panic depth clamping:** `if depth > 0 { depth-- }` on closing tags, plus `writeIndent(&result, depth)` helper writing from a 32-space constant string (0 allocs, never panics on negative depth). 32 spaces cover only 16 levels at 2 spaces each, so `writeIndent` loops over the constant for deeper nesting.
 2. **Pre-size builder:** `result.Grow(len(html) + len(html)/4)`.
 3. **Quote-aware `findTagEnd(s string) int`:** skips `"..."` and `'...'` attribute values so `>` inside attributes (`title="a > b"`) never splits tags.
 4. **Comment handling:** `<!-- ... -->` scans for `"-->"`; other `<!...>` declarations scan for `">"`.
@@ -191,48 +221,52 @@ Rewrite `PrettyHTML(html string) string` keeping 100% compatibility with existin
 
 ### Phase 4: Component Reliability & Hot-Loop Performance
 
-#### [MODIFY] [components/pagination.go](file:///Users/RAllison3/projs/go/element/components/pagination.go)
+#### [MODIFY] [components/pagination.go](../../../components/pagination.go)
 1. Clamp `currentPage := min(max(p.CurrentPage, 1), p.TotalPages)` (matching `ProgressBar` and `Tabs`).
 2. Replace `fmt.Sprintf(p.BaseURL, n)` with `p.pageURL(n)` using `strings.Replace(p.BaseURL, "%d", strconv.Itoa(n), 1)` (safe with percent-encoded URLs like `%20` and empty `BaseURL`, zero `fmt` overhead).
+   - **This is an output change, the one exception to "no breaking changes".** Callers who followed `fmt` rules and doubled literal percent signs (`/q?s=a%%20b&page=%d` to get `%20`) will now get `%%20` in the href, and other verbs (`%03d`, `%v`) stop being substituted. It is accepted as a bug fix: the field's doc promises only a `%d` placeholder, and today an undoubled `%20` corrupts the URL. Update the `BaseURL` comment to say only the first `%d` is replaced and everything else is literal, and call it out in the release notes.
 
-#### [MODIFY] [components/modal.go](file:///Users/RAllison3/projs/go/element/components/modal.go)
+#### [MODIFY] [components/modal.go](../../../components/modal.go)
 1. Only emit `"aria-labelledby", id+"-title"` when `m.Title != ""` (avoid dangling ARIA reference).
 
-#### [MODIFY] [components/radio_group.go](file:///Users/RAllison3/projs/go/element/components/radio_group.go)
+#### [MODIFY] [components/radio_group.go](../../../components/radio_group.go)
 1. Attach `describedByAttrs(r.Name, r.HelpText, r.Error)` to `<fieldset>` when `r.Name != ""` so screen readers link the fieldset to its error/help text consistently with `FormField`, `SelectField`, `TextAreaField`, and `CheckboxField`.
 
-#### [MODIFY] [components/progress_bar.go](file:///Users/RAllison3/projs/go/element/components/progress_bar.go)
-1. Compute `pct := int(int64(val) * 100 / int64(maxVal))` to prevent 32-bit/WASM integer overflow on large values.
+#### [MODIFY] [components/progress_bar.go](../../../components/progress_bar.go)
+1. Compute `pct := int(int64(val) * 100 / int64(maxVal))` to prevent integer overflow on large values in 32-bit builds (386, 32-bit ARM). Go's `int` is 64-bit on wasm, so the playground was never affected; the change is harmless everywhere.
 
-#### [MODIFY] [components/table.go](file:///Users/RAllison3/projs/go/element/components/table.go)
+#### [MODIFY] [components/table.go](../../../components/table.go)
 1. Pre-size `cols := make([]Column, len(t.Headers))` when building from `Headers`.
 2. Precompute `colAttrs := make([][]string, len(cols))` once before rendering `TBody`/`TFoot` instead of calling `cellAttrs` per cell (eliminates `rows × cols` slice + string allocations).
 3. In `renderCell`, use `strconv.AppendInt` / `strconv.AppendUint` / `strconv.AppendFloat` with a stack `[32]byte` buffer + `b.WriteBytes(...)` for zero-alloc numeric cells.
 
-#### [MODIFY] [components/multi_checkbox.go](file:///Users/RAllison3/projs/go/element/components/multi_checkbox.go)
+#### [MODIFY] [components/multi_checkbox.go](../../../components/multi_checkbox.go)
 1. Compute `countStr := strconv.Itoa(o.Count)` once per option (instead of twice).
 2. Pre-size per-option `attrs := make([]string, 0, 14)` and avoid the inner `b.Wrap` + `"(" + countStr + ")"` concat by writing `b.SpanClass("mcb-count").T("(", countStr, ")")` conditionally.
 
-#### [MODIFY] [components/alert.go](file:///Users/RAllison3/projs/go/element/components/alert.go)
+#### [MODIFY] [components/alert.go](../../../components/alert.go)
 1. Replace `fmt.Sprintf("alert alert-%s", alertType)` with `"alert alert-" + string(alertType)` (drops `"fmt"` import).
 
 ---
 
 ### New & Updated Tests
 
-#### [MODIFY] [element_test.go](file:///Users/RAllison3/projs/go/element/element_test.go) & [element_attrs_test.go](file:///Users/RAllison3/projs/go/element/element_attrs_test.go)
+#### [MODIFY] [element_test.go](../../../element_test.go) & [element_attrs_test.go](../../../element_attrs_test.go)
 - `New(nil, "div").R()` / `Element{}.String()` do not panic.
 - `b.DivClass("a", "id", "x", "class", "b")` duplicate-class last-wins + `HasAttribute` returns `true` for `"b"` and `false` for `"a"`.
 - `b.DivClass("")` emits `class=""` and `HasAttribute("class", "") == true`.
-- Single-tag `T()`/`TE()`/`F()` emit no stray text and only log debug concerns when arguments are non-empty.
-- Debug mode: element with both odd attribute count AND unwrapped child retains *both* issues; `DebugShow` Markdown tab renders escaped Markdown without raw `<svg>` tags; `DebugShow` does not race with concurrent renders or `DebugClear` under `-race`.
+- Single-tag `T()`/`TE()`/`F()` write their text after the tag (output unchanged from today), never write a closing tag, and log a debug concern only when content is non-empty (`b.Br().T()` logs nothing).
+- `b.Ele("t", "a", "b")` and `New(s, "t", "a", "b")` still write `ab` verbatim (the `"t"` pseudo-element survives the `arrayAttrs` removal).
+- Debug location: with debug on, elements made by `b.Div`, `b.DivClass`, `b.Ele` and `New` record this test file and the calling line as their location.
+- `writeEscapedHTML` / `escapeHTMLString` match `html.EscapeString` exactly: a table test plus a `FuzzEscapeHTML` fuzz target (test files may import `html`; only non-test files are staged for the playground).
+- Debug mode: element with both odd attribute count AND unwrapped child retains *both* issues, each exactly once; `DebugShow` Markdown tab renders escaped Markdown without raw `<svg>` tags; `DebugShow` does not race with concurrent renders that are adding issues, or with `DebugClear`, under `-race`.
 
-#### [MODIFY] [builder_pool_test.go](file:///Users/RAllison3/projs/go/element/builder_pool_test.go) & [component_cached_test.go](file:///Users/RAllison3/projs/go/element/component_cached_test.go)
-- Oversized builder (> 64 KiB) is dropped by `ReleaseBuilder` instead of retained in the pool.
+#### [MODIFY] [builder_pool_test.go](../../../builder_pool_test.go) & [component_cached_test.go](../../../component_cached_test.go)
+- Oversized builder (> 1 MiB) is dropped by `ReleaseBuilder` instead of retained in the pool.
 - `Cached(nil)` does not panic; `Cached` component that panics on first render retries on second render instead of permanently outputting empty bytes.
 - `RenderComponents`, `Builder.RenderComps`, and `Builder.HtmlPage` handle `nil` components safely.
 
-#### [NEW] [pretty_html_test.go](file:///Users/RAllison3/projs/go/element/pretty_html_test.go)
+#### [NEW] [pretty_html_test.go](../../../pretty_html_test.go)
 - Unmatched closing tags (`</div>`, `<div></div></div>`, `</br>`) do not panic.
 - Quoted `>` in attribute (`<div title="a > b"><p>hi</p></div>`).
 - `<script>` and `<style>` with `<` / `>` preserved verbatim.
@@ -255,9 +289,12 @@ Rewrite `PrettyHTML(html string) string` keeping 100% compatibility with existin
    go test -race -short ./...
    go vet ./...
    ```
-2. **Escape analysis verification (confirm variadic `attrs` no longer escape via `concerns`):**
+2. **Escape analysis verification (confirm attribute slices no longer escape, via `concerns` or the odd-count `Sprintf`):**
    ```bash
-   go build -gcflags='-m' . 2>&1 | grep -E "(element\.go|helpers\.go|builder_elements_with_class\.go)"
+   # Expect no output. "leaking param: X to result" is fine (the slice is returned
+   # inside the Element); a bare "leaking param: X" means it still goes to the heap.
+   go build -gcflags='-m' . 2>&1 | grep -E 'leaking param: (items|attrs|attrPairs)$'
+   go build -gcflags='-m' . 2>&1 | grep -E 'items escapes to heap'
    ```
 3. **Before/After Benchmarks:**
    ```bash
@@ -270,8 +307,16 @@ Rewrite `PrettyHTML(html string) string` keeping 100% compatibility with existin
    done
    go build ./examples/builder_pool ./examples/cached_component ./examples/components
    ```
-5. **Playground yaegi compatibility check:**
-   Verify `playground/wasm/runner` `elementCompat` rules pass (no `//go:embed`, `clear`, `min`, `max` in non-debug root files; `element_debug.go` patterns intact; no new unexported stdlib imports in root `element`), and if approved, run `./playground/build.sh stage && (cd playground/wasm && go test ./...)`.
+5. **Playground yaegi compatibility check (after Phase 0, and again after each later phase):**
+   `playground/wasm` has no tests, so `go test ./...` there passes even while the playground is broken. Run every snippet through the native runner instead; any `"error"` in the JSON output is a failure:
+   ```bash
+   ./playground/build.sh stage
+   (cd playground/wasm && for s in snippets/*/main.go; do
+     out=$(go run . "$s"); case "$out" in *'"error"'*) echo "FAIL $s: $out";; esac
+   done)
+   ./playground/build.sh          # rebuild ele.wasm once all snippets pass
+   ```
+   This also enforces the `elementCompat` rules (no `//go:embed`, `clear`, `min`, `max` in non-debug root files; `element_debug.go` patterns intact), and it catches any stdlib import missing from `gen.sh`.
 
 ### Manual Verification
 - Inspect benchmark deltas (`benchstat` or side-by-side table) in the walkthrough to confirm expected allocation and latency drops.
