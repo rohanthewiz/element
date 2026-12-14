@@ -54,7 +54,7 @@ for the native runner: `cd playground/wasm && go run . < prog.go`.
 ## Deploy
 
 `.github/workflows/pages.yml` builds and publishes to GitHub Pages on pushes
-to `main` that touch the library or the playground. One-time setup:
+to `master` that touch the library or the playground. One-time setup:
 repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
 ## Interpreter limits
@@ -62,8 +62,20 @@ repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 - yaegi is pinned past v0.16.1 (a named-return bug there zeroed every
   `element.New` result); the pin is in `wasm/go.mod`.
 - The Go 1.21+ builtins `min`, `max`, `clear` are unavailable in user code.
-- Available stdlib in user programs: bytes, errors, fmt, math, math/rand,
-  path/filepath, regexp, runtime, sort, strconv, strings, sync, sync/atomic,
-  time, unicode, unicode/utf8, encoding/base64, encoding/json
+- Available stdlib in user programs: bytes, errors, fmt, html, io, math,
+  math/rand, path/filepath, regexp, runtime, sort, strconv, strings, sync,
+  sync/atomic, time, unicode, unicode/utf8, encoding/base64, encoding/json
   (see `symbols/gen.sh`).
+- The same list bounds what the library itself may import: a stdlib package
+  element or components imports that is missing from `symbols/gen.sh` still
+  builds natively, but every program then fails in the playground with
+  `unable to find source related to: "<pkg>"`. `go build`/`go test` cannot
+  catch this, so after touching imports, run every snippet:
+
+  ```sh
+  ./playground/build.sh stage
+  (cd playground/wasm && for s in snippets/*/main.go; do
+    out=$(go run . "$s"); case "$out" in *'"error"'*) echo "FAIL $s: $out";; esac
+  done)
+  ```
 - A program runs for at most 5 seconds — runaway loops are cancelled.
