@@ -52,6 +52,7 @@ element/
 │
 ├── Support Layer
 │   ├── helpers.go          - Utility functions
+│   ├── pretty_html.go      - PrettyHTML / Builder.Pretty (indented display copy)
 │   ├── element_debug.go    - Debug system & visual reporting
 │   └── assets/             - Embedded CSS/JS for debug UI
 │
@@ -157,6 +158,19 @@ attributes even if debug mode is switched on mid-fill. A builder with debug
 on bypasses the cache, so concerns are tracked. `Cached(nil)`,
 `RenderComponents`/`RenderComps` nil entries and a nil `HtmlPage` body render
 nothing.
+
+**Pretty output** (`pretty_html.go`): `PrettyHTML(s)` (and `b.Pretty()`)
+re-indents HTML for reading in one pass, tracking only the depth and whether
+the last thing written was text. It only ever adds or drops HTML whitespace
+(the fuzz target `FuzzPrettyHTML` checks exactly that) and never panics or
+loops: depth is clamped at 0, and unterminated input is copied out as-is.
+Tags are recognised as the HTML tokenizer recognises them (`<` + letter,
+quotes only after `=`, `-->` for comments, `/>` outside unquoted values), and
+the content of `script`, `style`, `textarea`, `title` and `pre` is copied
+verbatim to its case-insensitive end tag. One allocation: the result is
+pre-sized at `len + 1 + 8 × count('<')`, since what it adds is a newline plus
+indent per tag. The playground pretty-prints every program's output with it,
+so it must also stay yaegi-safe (`TestStagedSourcesAvoidYaegiPitfalls`).
 
 ### Component Interface
 

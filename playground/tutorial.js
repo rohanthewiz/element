@@ -956,7 +956,7 @@ b.Pretty()  // <div>
             //   <p>hi</p>
             // </div>`),
 `<p>Formatting happens on the way out — the builder still stores the compact form, and <code>PrettyHTML(s)</code> is available as a standalone function for HTML from anywhere.</p>
-<div class="tip">Pretty output is for eyes, not for diffing or storage: whitespace inside <code>&lt;pre&gt;</code> and inline text can matter in HTML, so ship <code>b.String()</code>.</div>
+<div class="tip">Pretty output is for eyes, not for diffing or storage. It keeps the content of <code>&lt;pre&gt;</code>, <code>&lt;textarea&gt;</code>, <code>&lt;script&gt;</code> and <code>&lt;style&gt;</code> as-is, but it adds and drops whitespace between other elements, which inline text can notice — so ship <code>b.String()</code>.</div>
 <p><em>Note:</em> this tutorial's output pane normally pretty-prints for readability (it runs <code>PrettyHTML</code> for you, like the Playground tab's <code>pretty</code> checkbox) — <strong>this lesson alone shows your program's raw output</strong>, so you can see exactly what <code>b.String()</code> vs <code>b.Pretty()</code> produce.</p>`,
   ],
   rawOut: true, // showing raw vs pretty IS the lesson

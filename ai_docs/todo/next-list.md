@@ -36,7 +36,7 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   section** (Closed, Non-goals, or one of the three).
 - **Open, Validate and Roadmap stay in ID order.**
 
-**Next ID:** N-027
+**Next ID:** N-029
 
 ## Open
 
@@ -64,12 +64,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   Document `TE` in `CLAUDE.md`. Its "Termination Methods" list (and the
   termination table in `ai_docs/ARCHITECTURE.md`) names only `R`, `T`, `F`.
   The README half is done (`45d68ce`, 2026-09-19).
-- **N-015** · raised `2026-1214-1024-relia-perf-plan-review` · value medium
-  **Implement `relia-perf.md` Phase 3:** `PrettyHTML` hardening and
-  performance, with the new `pretty_html_test.go`. Premise checked 2026-12-14:
-  `PrettyHTML("</div>")`, `("<div></div></div>")` and `("</br>")` all panic
-  (`strings: negative Repeat count`). The playground runs `PrettyHTML` on every
-  program's output, so a stray closing tag there fails the run.
 - **N-016** · raised `2026-1214-1024-relia-perf-plan-review` · value medium
   **Implement Phase 4:** components (Pagination, Modal, RadioGroup,
   ProgressBar, Table, MultiCheckbox, Alert), plus `BenchmarkTableRender`.
@@ -95,6 +89,21 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   **`DebugShow` always prints to stdout:** `TestDebugShowWhileRendering` calls
   it hundreds of times, so `go test -v` output is noisy. Consider a quiet
   option, or accept the noise.
+- **N-027** · raised `2026-1214-1434-relia-perf-phase3` · value low
+  **`PrettyHTML` inline whitespace:** whitespace-only text is dropped even
+  between inline elements, so `<strong>a</strong> <em>b</em>` pretty-prints as
+  `…</strong><em>…` and renders "ab" instead of "a b". Related cosmetic quirk:
+  a block closing tag after an inline closing tag gets its own line
+  (`<li><a>Home</a>\n</li>`). Both predate Phase 3, which kept the layout
+  rules unchanged. A fix needs a rule for when whitespace is significant
+  (inline on both sides), and changes pretty output in the playground.
+- **N-028** · raised `2026-1214-1434-relia-perf-phase3` · value low
+  **Report the yaegi switch bug upstream:** in a tagless switch, yaegi tests
+  only the first expression of a multi-expression case
+  (`switch { case a, b: }` with `b` true and `a` false takes no branch).
+  Minimal repro written this session (tagged `switch x { case 1, 2: }` is
+  fine). `TestStagedSourcesAvoidYaegiPitfalls` keeps the construct out of the
+  staged sources meanwhile.
 
 ## Validate
 
@@ -107,15 +116,21 @@ defect.
   `go test -race`, the escape-analysis grep (expect no output), before/after
   benchmarks against the Phase 2 numbers in `relia-perf.md`, and the
   playground snippet, lesson and `ele.wasm` checks. Allocation pins only run
-  without `-race`. Done for Phases 0–2.
+  without `-race`. Done for Phases 0–3; only Phase 4 (N-016) remains.
 - **N-020** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value high
   **Put the playground checks in the repo:** a script that stages, runs every
   snippet, runs every tutorial lesson's starter and solution (via
   `tutorial.js`'s `LESSONS`), and loads the built `ele.wasm` in Node. The Node
-  harnesses were written from scratch in `2026-1214-1153` and again in
-  `2026-1214-1215`, and both times left in the session scratchpad. Each is
-  about 25 lines: `eleGo.examples()` / `eleGo.run(src)` called from an
-  `eleGoReady` callback that defers with `setTimeout(…, 0)`.
+  harnesses were written from scratch in `2026-1214-1153`, again in
+  `2026-1214-1215`, and a third time in `2026-1214-1434-relia-perf-phase3`, each time left in the
+  session scratchpad. The third version is worth keeping as the model:
+  `collect.js` builds the native runner once (`go build -o runner .` in
+  `playground/wasm`), evals `tutorial.js`'s `LESSONS`, and runs every snippet
+  and lesson starter/solution through it, checking each solution; `wasmcheck.js`
+  loads `ele.wasm` via `wasm_exec.js` and an `eleGoReady` callback that defers
+  with `setTimeout(…, 0)`, runs the same programs plus extra files through
+  `eleGo.run`, and compares `html` and `pretty` to the native runner byte for
+  byte, with random debug ids (`tag-XXXXXXXX`) masked.
 - **N-023** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value medium
   **Live playground:** open the deployed site and confirm it runs the snippets
   and the debug report. It failed on every snippet before Phase 0. The Pages
@@ -160,6 +175,11 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-015** · raised `2026-1214-1024-relia-perf-plan-review` · closed
+  2026-12-14, `2026-1214-1434-relia-perf-phase3` — `relia-perf.md` Phase 3: `PrettyHTML` rewritten in
+  `pretty_html.go` (no panics or hangs, tokenizer-accurate tags, verbatim
+  `script`/`style`/`textarea`/`title`/`pre`; 25.3 → 8.8 µs, 13 → 1 allocs),
+  with `pretty_html_test.go` and `yaegi_compat_test.go`.
 - **N-003** · raised `2026-0701-2033-perf-low-hanging-fruit` · closed 2026-12-14,
   `2026-1214-1403-next-list-seed` — staticcheck QF1012 hints (`WriteString(fmt.Sprintf(...))`) in debug
   paths. The last two went with `DebugShow`'s Markdown rewrite in

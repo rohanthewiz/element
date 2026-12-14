@@ -251,6 +251,32 @@ Removing `html` from `element.go` / `builder_funcs.go` in Phases 1–2 is theref
 
 ### Phase 3: `PrettyHTML` Hardening & Performance
 
+> **Done 2026-12-14.** `BenchmarkPrettyHTML` (new; a 3.6 KB page with head, nav, a 20-row table and inline text), Apple M3, mean of 6 runs:
+>
+> | | before | after |
+> |---|---:|---:|
+> | ns/op | 25,296 | **8,771** (2.9× faster) |
+> | B/op | 24,816 | **6,528** |
+> | allocs/op | 13 | **1** (pinned by `TestPrettyHTMLAllocs`) |
+>
+> Every other benchmark is unchanged from Phase 2. `go test` and `go test -race` pass (headless-Chrome test included), `go vet` is clean, the escape check prints nothing, all examples build, and `FuzzPrettyHTML` ran 9M inputs clean. On the playground's 35 real outputs (8 snippets, every lesson starter and solution), new and old `PrettyHTML` agree byte for byte, and every lesson solution passes its check. The rebuilt `ele.wasm` in Node gives the same `html` and `pretty` as the native runner for all 36 programs (debug ids masked), including one that runs every test input and every truncation of a torture document through `PrettyHTML` under yaegi: identical to compiled Go.
+>
+> **Where the implementation departs from the text below:**
+> - **New file `pretty_html.go`** rather than `helpers.go`: about 200 lines of tokenizer belong beside `pretty_html_test.go`. `PrettyHTML` and `inlineElements` moved out of `helpers.go`; the map became `isInlineElement`, a switch like `isSingleTag`.
+> - **Pre-size is `len + 1 + 8 × count('<')`, not `len + len/4`.** Measured, the growth is per tag, not per byte. Everything added is a newline plus indent in front of a tag, so the bytes per tag are about the average depth. The lesson and snippet pages grow up to 1.44× and the bench page 1.57×; both would have regrown at 1.25×. Plain text (the debug report) is now sized exactly. Deeper pages regrow once.
+> - **`scanTag` replaces `findTagEnd`** and follows the tokenizer's attribute states, so quotes open a value only right after `=`, and `/>` is self-closing only outside an unquoted value (`<a href=/x/>` is not). It also returns the tag name, so each tag is scanned once.
+> - **Also fixed, beyond the list below:**
+>   - Any input ending in `<` hung the old function: neither tag branch matched, and the text scan did not advance. In the playground it runs after the interpreter's timeout has stopped applying.
+>   - `<` starts a tag only before a letter, `/` + letter, `!` or `?`. Before, `a < b` opened a nameless tag and shifted every later line.
+>   - `</br>` (and any void end tag) no longer changes depth.
+>   - `<title>` content is verbatim too (it is text in HTML).
+>   - Comments, `<!…>` and `<?…>` are laid out like void elements: indented on their own line. Before, they had no indent and left a blank line before the next closing tag. The abrupt `<!-->` and `<!--->` end where browsers end them.
+>   - Whitespace-only text means HTML whitespace only, so `<td> </td>` keeps its non-breaking space.
+>   - Leading whitespace in the input no longer gives a blank first line.
+> - **Verbatim elements keep their closing tag on the content's line,** even when empty. A newline there would land inside `<pre>`/`<textarea>`, so `<script src=x></script>` and `<pre></pre>` now stay on one line.
+> - **yaegi pitfall found and guarded.** yaegi evaluates only the first expression of a multi-expression case in a tagless switch (`switch { case a, b: }`). The first `isTagStart` used one, so the playground printed comments as text. It now uses `||`, and the new `TestStagedSourcesAvoidYaegiPitfalls` (`yaegi_compat_test.go`) parses every staged source and rejects the construct. No other staged code used it.
+> - **The tutorial's Pretty-output tip** now says `<pre>`/`<textarea>`/`<script>`/`<style>` content is kept, and that whitespace between other elements can still matter.
+
 #### [MODIFY] [helpers.go](../../../helpers.go)
 Rewrite `PrettyHTML(html string) string` keeping 100% compatibility with existing `TestBuilder_Pretty` assertions while fixing all crash/corruption/perf issues:
 1. **Zero-panic depth clamping:** `if depth > 0 { depth-- }` on closing tags, plus `writeIndent(&result, depth)` helper writing from a 32-space constant string (0 allocs, never panics on negative depth). 32 spaces cover only 16 levels at 2 spaces each, so `writeIndent` loops over the constant for deeper nesting.
