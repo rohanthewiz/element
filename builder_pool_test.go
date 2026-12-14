@@ -1,6 +1,7 @@
 package element
 
 import (
+	"bytes"
 	"sync"
 	"testing"
 )
@@ -128,6 +129,109 @@ func TestPooledBuilderFunctionality(t *testing.T) {
 		if !contains(result, check) {
 			t.Errorf("result missing %q\nfull result: %s", check, result)
 		}
+	}
+}
+
+// acquireMany takes n builders from the pool and puts them back, reporting
+// whether target was among them. A builder that was never pooled can never
+// come back, so a true result is always a failure. A false one does not prove
+// the pool dropped it on purpose (sync.Pool may drop anything), which is why
+// TestReleaseBuilderPoolable checks the rule itself.
+func acquireMany(n int, target *Builder) (found bool) {
+	got := make([]*Builder, 0, n)
+	for i := 0; i < n; i++ {
+		b := AcquireBuilder()
+		found = found || b == target
+		got = append(got, b)
+	}
+	for _, b := range got {
+		if b != target {
+			ReleaseBuilder(b)
+		}
+	}
+	return found
+}
+
+// A builder whose buffer grew past maxPooledBufferCap is left to the GC, so
+// one huge render does not stay pinned in the pool.
+func TestReleaseBuilderDropsOversized(t *testing.T) {
+	if IsDebugMode() {
+		t.Skip("nothing is pooled in debug mode")
+	}
+	big := AcquireBuilder()
+	big.Grow(maxPooledBufferCap + 1)
+	big.T("x")
+	ReleaseBuilder(big)
+
+	if big.Len() != 0 {
+		t.Error("a dropped builder is still reset, as documented")
+	}
+	if acquireMany(8, big) {
+		t.Error("oversized builder came back from the pool")
+	}
+}
+
+// DebugShow's silent builder must never reach the pool: a request given it
+// would ignore debug mode.
+func TestReleaseBuilderDropsSilent(t *testing.T) {
+	if IsDebugMode() {
+		t.Skip("nothing is pooled in debug mode")
+	}
+	silent := newSilentBuilder()
+	ReleaseBuilder(silent)
+	if acquireMany(8, silent) {
+		t.Error("silent builder came back from the pool")
+	}
+}
+
+// The deterministic half of the two tests above: the rule ReleaseBuilder
+// applies. sync.Pool may drop or reorder anything, so whether a given builder
+// comes back from it cannot be asserted directly.
+func TestReleaseBuilderPoolable(t *testing.T) {
+	if IsDebugMode() {
+		t.Skip("nothing is pooled in debug mode")
+	}
+	withCap := func(c int) *Builder {
+		b := NewBuilder()
+		b.buf = *bytes.NewBuffer(make([]byte, 0, c)) // make gives exactly this cap
+		return b
+	}
+
+	for _, tc := range []struct {
+		name string
+		b    *Builder
+		want bool
+	}{
+		{"new", NewBuilder(), true},
+		{"at the cap", withCap(maxPooledBufferCap), true},
+		{"one byte past the cap", withCap(maxPooledBufferCap + 1), false},
+		{"silent", newSilentBuilder(), false},
+	} {
+		if got := keepInPool(tc.b); got != tc.want {
+			t.Errorf("%s (cap %d): keepInPool = %v, want %v", tc.name, tc.b.s.Cap(), got, tc.want)
+		}
+	}
+
+	DebugSet()
+	defer DebugClear()
+	if keepInPool(NewBuilder()) {
+		t.Error("a builder was kept in the pool in debug mode")
+	}
+}
+
+// AcquireBuilder resets whatever the pool hands it, even a builder that got
+// there without going through ReleaseBuilder.
+func TestAcquireBuilderResets(t *testing.T) {
+	dirty := NewBuilder()
+	dirty.T("left over")
+	builderPool.Put(dirty)
+
+	for i := 0; i < 4; i++ {
+		b := AcquireBuilder()
+		if b.Len() != 0 {
+			t.Errorf("acquired a builder holding %q", b.String())
+		}
+		defer ReleaseBuilder(b)
 	}
 }
 

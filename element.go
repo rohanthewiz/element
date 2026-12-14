@@ -279,8 +279,10 @@ func (el Element) R(args ...any) (x any) {
 // to the parent R(). Anything else, bar struct{} and single-tag elements (which
 // need no R), is most likely literal text that was not wrapped in T()/Text().
 //
-// A non-element child is shown escaped: the issue is displayed as HTML by
-// DebugShow, and the child is arbitrary data that may itself contain markup.
+// Issues are plain text: a non-element child is recorded as fmt prints it, an
+// element child by its debug details. DebugShow escapes issues when it puts
+// them in its HTML view (the child is arbitrary data that may itself contain
+// markup) and uses them as they are in the terminal and Markdown views.
 func checkDebugChildren(dbg *debugInfo, args []any) {
 	for i, arg := range args {
 		if arg == nil {
@@ -295,9 +297,9 @@ func checkDebugChildren(dbg *debugInfo, args []any) {
 			if isSingleTag(child.name) {
 				continue // single tags need not be rendered
 			}
-			strArg = child.detailsHtml() // Get details of the element
+			strArg = child.details() // Get details of the element
 		} else {
-			strArg = escapeHTMLString(fmt.Sprintf("%v", arg)) // Convert to string representation
+			strArg = fmt.Sprintf("%v", arg) // Convert to string representation
 		}
 
 		concerns.addIssue(dbg, fmt.Sprintf(`The %s child is not properly rendered.
@@ -419,11 +421,12 @@ func (el *Element) close() {
 	el.sb.WriteByte('>')
 }
 
-// detailsHtml describes the element for the debug report. An element made
-// outside debug mode has no debug info, so only its name can be shown.
-func (el Element) detailsHtml() string {
+// details describes the element in an issue of its parent (see
+// checkDebugChildren). An element made outside debug mode has no debug info,
+// so only its name can be shown.
+func (el Element) details() string {
 	if el.dbg != nil {
-		return el.dbg.detailsHtml()
+		return el.dbg.details()
 	}
-	return "<strong>" + el.name + "</strong> tag"
+	return "Element " + el.name
 }

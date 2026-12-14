@@ -102,3 +102,74 @@ func TestCachedBypassesCacheInDebugMode(t *testing.T) {
 		t.Errorf("expected 3 renders in debug mode, got %d", n)
 	}
 }
+
+func TestCachedNil(t *testing.T) {
+	b := NewBuilder()
+	Cached(nil).Render(b)
+	if b.Len() != 0 {
+		t.Errorf("Cached(nil) wrote %q", b.String())
+	}
+}
+
+// panicOnceComp panics on its first render and renders normally after.
+type panicOnceComp struct {
+	renders atomic.Int32
+}
+
+func (c *panicOnceComp) Render(b *Builder) (x any) {
+	if c.renders.Add(1) == 1 {
+		b.Div().T("partial") // written to the fill builder, which is discarded
+		panic("first render fails")
+	}
+	b.P().T("ok")
+	return
+}
+
+// A first render that panics must not be cached as empty output (sync.Once
+// would have counted it as done): the panic reaches the caller, and the next
+// Render tries again and caches that result.
+func TestCachedRetriesAfterPanic(t *testing.T) {
+	comp := &panicOnceComp{}
+	cached := Cached(comp)
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("first Render did not panic")
+			}
+		}()
+		cached.Render(NewBuilder())
+	}()
+
+	for i := 0; i < 3; i++ {
+		b := NewBuilder()
+		cached.Render(b)
+		if got := b.String(); got != "<p>ok</p>" {
+			t.Fatalf("render %d after the panic: got %q, want <p>ok</p>", i, got)
+		}
+	}
+	if n := comp.renders.Load(); n != 2 {
+		t.Errorf("component rendered %d times, want 2 (the panic, then once into the cache)", n)
+	}
+}
+
+// The cache keeps production output whatever the debug mode. A builder
+// exempt from debug mode (DebugShow's) uses the cache while debug mode is on,
+// and what it fills the cache with must not carry data-ele-id attributes,
+// since those would then be served after debug mode is switched off.
+func TestCachedNeverCachesDebugOutput(t *testing.T) {
+	DebugSet()
+	cached := Cached(&countingComp{})
+
+	silent := newSilentBuilder()
+	cached.Render(silent)
+
+	DebugClear()
+	b := NewBuilder()
+	cached.Render(b)
+
+	want := `<div class="cached-widget"><span>static content</span></div>`
+	if silent.String() != want || b.String() != want {
+		t.Errorf("got %q (debug on, silent builder) and %q (debug off), want %q both", silent.String(), b.String(), want)
+	}
+}

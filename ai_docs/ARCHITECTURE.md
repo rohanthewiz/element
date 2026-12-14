@@ -116,17 +116,47 @@ The `Builder` is the primary API entry point:
 
 ```go
 type Builder struct {
-    Ele  elementFunc         // Element creation function
-    Text textFunc            // Text node function
-    s    *bytes.Buffer    // Internal HTML accumulator
+    Ele     elementFunc    // Element creation function
+    Text    textFunc       // Text node function
+    s       *bytes.Buffer  // Internal HTML accumulator; always &buf
+    buf     bytes.Buffer   // embedded storage behind s
+    noDebug bool           // exempt from debug mode (DebugShow's own builder)
 }
 ```
 
+The buffer is embedded and `NewBuilder`'s `b` is a local, not a named result
+(a named result captured by the `Ele`/`Text` closures is boxed on the heap):
+together they take a new builder from 5 allocations to 4 (Builder, its first
+256 buffer bytes, two closures). Neither alone helps; `TestNewBuilderAllocs` pins 4. A Builder must
+not be copied (the copy's `s` would point at the original's `buf`).
+
+Every builder method passes `b.debugOn()` (`!noDebug && debugMode`) to the
+element constructors; it is the one switch for whether a builder's elements
+record debug information.
+
 **Key Methods:**
 - `NewBuilder()` - Factory for fresh builder
-- `String()` - Returns accumulated HTML
+- `String()` / `Bytes()` - Return accumulated HTML
+- `Len()`, `Grow(n)` - Size so far; reserve room up front
+- `WriteTo(w)` - Writes the output to `w` without a string copy; unlike
+  `bytes.Buffer.WriteTo` it does not drain the builder
 - `Reset()` - Clears buffer for reuse
 - 84+ element methods (`Div()`, `P()`, `A()`, etc.)
+
+**Pooling** (`builder_pool.go`): `ReleaseBuilder` keeps a builder only if
+`keepInPool` agrees: not in debug mode, not a silent builder, and buffer
+capacity at most `maxPooledBufferCap` (1 MiB), so one huge render is not pinned
+in the pool for good. `AcquireBuilder` resets what it gets.
+
+**Cached components** (`component_cached.go`): `Cached(c)` renders `c` once and
+replays the bytes. It uses `done atomic.Bool` + a mutex rather than
+`sync.Once`, so a first render that panics leaves nothing cached and the next
+`Render` retries (`Once` would have replayed an empty cache forever). The fill
+renders into a silent builder, so the cache never holds `data-ele-id`
+attributes even if debug mode is switched on mid-fill. A builder with debug
+on bypasses the cache, so concerns are tracked. `Cached(nil)`,
+`RenderComponents`/`RenderComps` nil entries and a nil `HtmlPage` body render
+nothing.
 
 ### Component Interface
 
@@ -175,6 +205,21 @@ storing it would make Elements escape (see above), and immutable entries let
 `DebugShow` read a shallow snapshot while other goroutines render. Issues are
 appended to the shared pointer under the map's lock, and each write stores the
 whole list, so issues found at creation and in `R()` are each kept once.
+
+**Issues are plain text.** A child passed to `R` unwrapped is recorded as `fmt`
+prints it, an unterminated element child by its plain `details()`. `DebugShow`
+escapes them where it writes HTML (`TE`), and uses them as they are in the
+terminal and Markdown views, through `markdownCell` (whitespace collapsed,
+pipes escaped) so each stays in its table cell. `detailsHtml` escapes every
+field, and the location twice for the copy icon's `onclick` (JS string, then
+attribute).
+
+**`DebugShow`** renders its report with a silent builder (`newSilentBuilder`)
+and leaves debug mode on. It used to switch the global flag off while it ran,
+which raced with every goroutine rendering meanwhile: an element opened before
+the report and closed during it skipped its close and stayed "open" for good
+(`TestDebugShowWhileRendering`). Concerns are listed in sorted key order, the
+same in the terminal, HTML and Markdown views and from one report to the next.
 
 **Debug UI Features:**
 - Tabbed HTML/Markdown views

@@ -2,7 +2,6 @@ package element
 
 import (
 	"fmt"
-	"html"
 )
 
 // elementFunc build an element
@@ -41,6 +40,9 @@ func (b *Builder) V() (ele elementFunc, text textFunc) {
 // F formats and writes a string to the builder.
 // It's a convenience method for fmt.Sprintf that writes directly to the builder.
 //
+// It formats into the buffer's spare capacity (fmt.Appendf on AvailableBuffer),
+// so no intermediate string is built, as with Element.F.
+//
 // Example:
 //
 //	b := NewBuilder()
@@ -48,7 +50,7 @@ func (b *Builder) V() (ele elementFunc, text textFunc) {
 //
 // Returns an empty interface for method chaining.
 func (b *Builder) F(format string, args ...any) (x any) {
-	_ = b.WriteString(fmt.Sprintf(format, args...))
+	b.s.Write(fmt.Appendf(b.s.AvailableBuffer(), format, args...))
 	return
 }
 
@@ -70,7 +72,7 @@ func (b *Builder) T(strs ...string) (x any) {
 // See Element.TE for why this is a separate method rather than a change to T.
 func (b *Builder) TE(strs ...string) (x any) {
 	for _, str := range strs {
-		_ = b.WriteString(html.EscapeString(str))
+		writeEscapedHTML(b.s, str) // escapes as html.EscapeString does, without its allocation
 	}
 	return
 }
@@ -96,9 +98,13 @@ func (b *Builder) Wrap(fn func()) (x any) {
 	return
 }
 
-// RenderComps renders a list of components inside a render tree
+// RenderComps renders a list of components inside a render tree.
+// A nil entry is skipped, so an optional component can be passed as is.
 func (b *Builder) RenderComps(bc ...Component) (x any) {
 	for _, comp := range bc {
+		if comp == nil {
+			continue
+		}
 		comp.Render(b)
 	}
 	return
@@ -108,7 +114,8 @@ func (b *Builder) RenderComps(bc ...Component) (x any) {
 // Params:
 // 1. styles - inner HTML of <style> tag
 // 2. headWithoutStyle - inner HTML of the <head> tag not including <style>
-// 3. body - an Element Component (interface - Render(b *Builder) (x any))
+// 3. body - an Element Component (interface - Render(b *Builder) (x any));
+// nil renders an empty <body>
 // Example:
 //
 //	// Create a body component
@@ -142,7 +149,7 @@ func (b *Builder) HtmlPage(styles, headWithoutStyle string, body Component) (out
 			}),
 		),
 		b.Body().R(
-			body.Render(b),
+			b.RenderComps(body), // skips a nil body
 		),
 	)
 

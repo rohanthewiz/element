@@ -209,6 +209,11 @@ func TestRenderDoesNotAllocate(t *testing.T) {
 	if IsDebugMode() {
 		t.Skip("debug mode allocates by design")
 	}
+	if raceEnabled {
+		// sync.Pool drops a random quarter of Puts under the race detector,
+		// so fmt's printer pool misses and F allocates a new printer.
+		t.Skip("allocation counts are not meaningful under the race detector")
+	}
 	b := NewBuilder()
 	render := func() {
 		b.Reset()
@@ -221,6 +226,8 @@ func TestRenderDoesNotAllocate(t *testing.T) {
 				b.LiClass("last").T("two"),
 			),
 			b.Br().R(),
+			b.F("%d more", 4), // Builder.F formats into the buffer's spare capacity
+			b.TE("x & y"),     // Builder.TE escapes without building a string
 		)
 	}
 	render() // grow the buffer once, outside the measurement

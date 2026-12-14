@@ -1,6 +1,9 @@
 package element
 
 import (
+	"bytes"
+	"errors"
+	"io"
 	"regexp"
 	"testing"
 )
@@ -238,5 +241,130 @@ func TestBuilder_Pretty(t *testing.T) {
 				t.Errorf("Pretty() = \n%q\n, want \n%q", got, tt.want)
 			}
 		})
+	}
+}
+
+// shortWriter accepts at most max bytes per Write and reports no error, which
+// io.Writer's contract forbids; WriteTo must turn it into io.ErrShortWrite.
+type shortWriter struct {
+	max int
+	got bytes.Buffer
+}
+
+func (w *shortWriter) Write(p []byte) (int, error) {
+	if len(p) > w.max {
+		p = p[:w.max]
+	}
+	return w.got.Write(p)
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestBuilderLenGrowWriteTo(t *testing.T) {
+	b := NewBuilder()
+	b.Div("id", "x").T("hello")
+	const want = `<div id="x">hello</div>`
+
+	if b.Len() != len(want) {
+		t.Errorf("Len() = %d, want %d", b.Len(), len(want))
+	}
+
+	var out bytes.Buffer
+	n, err := b.WriteTo(&out)
+	if err != nil || n != int64(len(want)) || out.String() != want {
+		t.Errorf("WriteTo = (%d, %v), wrote %q; want (%d, nil), %q", n, err, out.String(), len(want), want)
+	}
+	// Unlike bytes.Buffer.WriteTo, the output stays in the builder.
+	if b.String() != want || b.Len() != len(want) {
+		t.Errorf("WriteTo drained the builder: String() = %q", b.String())
+	}
+
+	sw := &shortWriter{max: 3}
+	if n, err := b.WriteTo(sw); n != 3 || !errors.Is(err, io.ErrShortWrite) {
+		t.Errorf("short write: got (%d, %v), want (3, io.ErrShortWrite)", n, err)
+	}
+	if _, err := b.WriteTo(failingWriter{}); err == nil || err.Error() != "disk full" {
+		t.Errorf("failing writer: got err %v, want the writer's own", err)
+	}
+
+	// Grow only reserves room: nothing is written, and the next writes fit.
+	b.Reset()
+	b.Grow(4096)
+	if b.Len() != 0 || b.s.Cap() < 4096 {
+		t.Errorf("after Grow(4096): Len %d, Cap %d", b.Len(), b.s.Cap())
+	}
+
+	var _ io.WriterTo = b // a Builder can be handed to anything taking an io.WriterTo
+}
+
+// A new builder costs the Builder itself (buffer embedded), its first 256
+// bytes of buffer and the b.Ele and b.Text closures: four allocations. It was
+// five, with the bytes.Buffer allocated on its own and the closures' captured
+// variable boxed on the heap (see NewBuilder); measured, either fix alone
+// still leaves five, so this pins both.
+func TestNewBuilderAllocs(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector adds an allocation to NewBuilder")
+	}
+	var sink *Builder
+	allocs := testing.AllocsPerRun(100, func() { sink = NewBuilder() })
+	if allocs > 4 {
+		t.Errorf("NewBuilder allocated %.0f times, want at most 4", allocs)
+	}
+	_ = sink
+}
+
+// A silent builder records nothing in debug mode, and does not turn debug mode
+// off for anyone else: a normal builder alongside it still records.
+func TestSilentBuilderIgnoresDebugMode(t *testing.T) {
+	DebugSet()
+	defer DebugClear()
+
+	silent := newSilentBuilder()
+	el := silent.Div("id", "x")
+	el.R("unwrapped")
+	if el.dbg != nil {
+		t.Error("silent builder's element has debug info")
+	}
+	if got := silent.String(); got != `<div id="x"></div>` {
+		t.Errorf("silent builder output %q, want no data-ele-id", got)
+	}
+	if !IsDebugMode() {
+		t.Error("a silent builder switched debug mode off")
+	}
+
+	normal := NewBuilder()
+	if el := normal.Div(); el.dbg == nil {
+		t.Error("normal builder's element has no debug info while debug mode is on")
+	} else {
+		el.R()
+	}
+
+	if n := len(concerns.snapshot()); n != 0 {
+		t.Errorf("got %d concerns, want 0 (the silent element's unwrapped child must not be reported)", n)
+	}
+}
+
+// A nil component renders nothing, wherever components are accepted.
+func TestNilComponents(t *testing.T) {
+	comp := CompFunc(func(b *Builder) (x any) {
+		b.P().T("hi")
+		return
+	})
+
+	b := NewBuilder()
+	b.Div().R(
+		b.RenderComps(nil, comp, nil),
+		RenderComponents(b, nil, comp),
+	)
+	if got, want := b.String(), "<div><p>hi</p><p>hi</p></div>"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	b = NewBuilder()
+	if got, want := b.HtmlPage("", "", nil), "<!DOCTYPE html><html><head></head><body></body></html>"; got != want {
+		t.Errorf("HtmlPage with nil body = %q, want %q", got, want)
 	}
 }

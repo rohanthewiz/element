@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -94,10 +95,27 @@ func (d *debugInfo) details() string {
 	return fmt.Sprintf("Element %s in %s (%s)", d.id, d.function, d.location)
 }
 
+// detailsHtml describes the element for the HTML report.
+//
+// Every field is escaped: the name (and so the id) is whatever the caller
+// passed to b.Ele or New, and the function and location come from the stack,
+// where a file path may contain anything. The location is also written into a
+// single-quoted JS string inside the copy icon's onclick attribute, so there
+// it is escaped for both contexts, innermost first: for the JS string
+// (jsStringEscaper), then for the attribute, because the browser HTML-decodes
+// an attribute value before it hands the value to JS.
 func (d *debugInfo) detailsHtml() string {
-	copyIcon := `<svg class="copy-icon" onclick="copyToClipboard('` + d.location + `')" title="Copy location" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`
-	return fmt.Sprintf(`<strong>%s</strong> tag %s<br>%s (<strong>%s</strong> %s)`, d.name, d.id, d.function, d.location, copyIcon)
+	jsLoc := escapeHTMLString(jsStringEscaper.Replace(d.location))
+	copyIcon := `<svg class="copy-icon" onclick="copyToClipboard('` + jsLoc + `')" title="Copy location" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`
+	return fmt.Sprintf(`<strong>%s</strong> tag %s<br>%s (<strong>%s</strong> %s)`,
+		escapeHTMLString(d.name), escapeHTMLString(d.id), escapeHTMLString(d.function),
+		escapeHTMLString(d.location), copyIcon)
 }
+
+// jsStringEscaper escapes text for a single-quoted JS string literal: the
+// backslash and the quote, which would end the string early, and line breaks,
+// which a JS string literal cannot contain.
+var jsStringEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`)
 
 var concerns = &elementConcerns{cmap: make(map[string]debugInfo, 8)}
 
@@ -212,22 +230,40 @@ type DebugOptions struct {
 	TextOnly bool // Default output is HTML
 }
 
+// DebugShow reports the element concerns recorded so far. It always prints
+// them to stdout as a Markdown table, and unless opts asks for TextOnly it
+// returns an HTML page with the same table and a Markdown tab to copy it from.
+//
+// The report is rendered with a silent builder (newSilentBuilder), so its own
+// elements record nothing while debug mode stays on. It used to switch debug
+// mode off globally while it ran and back on when done, which raced with
+// every goroutine rendering meanwhile: an element opened before the report and
+// closed during it skipped its close (closeTag does nothing with debug mode
+// off), so its open tag stayed recorded for good and was reported as never
+// closed (TestDebugShowWhileRendering). The restore also turned debug mode
+// back on behind a DebugClear made during the report.
+//
+// Concerns are listed in key order, the same in all three views, and the same
+// from one report to the next for the same state. The key order also decides
+// which of several duplicates (see buildDedupKey) is kept; map iteration
+// order used to, so the choice changed from report to report.
+//
+// Issues are plain text, partly caller data (a child passed to R unwrapped,
+// an attribute list), so the HTML view escapes them as it writes them. The
+// Markdown view uses them as they are, with whitespace collapsed and pipes
+// escaped so each issue stays inside its table cell (see markdownCell).
 func DebugShow(opts ...DebugOptions) (out string) {
 	if !IsDebugMode() {
 		msg := "Debug mode is not enabled. Set debug mode to true to see element concerns."
 		fmt.Println(msg)
 
 		// Still return HTML for backward compatibility
-		b := NewBuilder()
+		b := newSilentBuilder()
 		b.Body().R(
 			b.P("style", "font-weight:bold").T(msg),
 		)
 		return b.String()
 	}
-
-	// Pause Debug mode so we can check the current concerns
-	debugMode.Store(false)
-	defer debugMode.Store(true) // Restore debug mode after checking
 
 	currentConcerns := concerns.snapshot()
 
@@ -237,24 +273,32 @@ func DebugShow(opts ...DebugOptions) (out string) {
 		return msg // No concerns to report
 	}
 
-	// Deduplicate concerns
-	seenIssues := make(map[string]bool)
-	dedupedConcerns := make(map[string]debugInfo)
+	keys := make([]string, 0, len(currentConcerns))
+	for key := range currentConcerns {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 
-	for key, el := range currentConcerns {
-		dedupKey := buildDedupKey(el, key)
+	// Deduplicate concerns, in key order. The filtered keys are written back
+	// over keys itself: the write index never passes the read index.
+	seenIssues := make(map[string]bool, len(keys))
+	deduped := keys[:0]
+	for _, key := range keys {
+		dedupKey := buildDedupKey(currentConcerns[key], key)
 		if !seenIssues[dedupKey] {
 			seenIssues[dedupKey] = true
-			dedupedConcerns[key] = el
+			deduped = append(deduped, key)
 		}
 	}
+	keys = deduped
 
 	// Always output markdown to terminal
-	fmt.Printf("\n## ELEMENT CONCERNS: %d issues\n\n", len(dedupedConcerns))
+	fmt.Printf("\n## ELEMENT CONCERNS: %d issues\n\n", len(keys))
 	fmt.Println("| Details | Issues |")
 	fmt.Println("|---------|--------|")
 
-	for key, el := range dedupedConcerns {
+	for _, key := range keys {
+		el := currentConcerns[key]
 		details := fmt.Sprintf("**%s** tag %s - %s (%s)", el.name, el.id, el.function, el.location)
 
 		var issues string
@@ -270,7 +314,7 @@ func DebugShow(opts ...DebugOptions) (out string) {
 			}
 		}
 
-		fmt.Printf("| %s | %s |\n", details, issues)
+		fmt.Printf("| %s | %s |\n", markdownCell(details), markdownCell(issues))
 	}
 	fmt.Println()
 
@@ -278,16 +322,18 @@ func DebugShow(opts ...DebugOptions) (out string) {
 		// TextOnly mode - just return empty string since we already printed to terminal
 		return ""
 	} else {
-		b := NewBuilder()
+		b := newSilentBuilder()
 
-		// Build markdown content
+		// Build markdown content: plain Markdown, the same text the copy
+		// button puts on the clipboard. The <pre> below escapes it.
 		var markdownContent bytes.Buffer
 		markdownContent.WriteString("## Element Concerns\n\n")
-		markdownContent.WriteString(fmt.Sprintf("Total issues: %d\n\n", len(dedupedConcerns)))
+		fmt.Fprintf(&markdownContent, "Total issues: %d\n\n", len(keys))
 		markdownContent.WriteString("| Key | Details | Issues |\n")
 		markdownContent.WriteString("|-----|---------|--------|\n")
 
-		for key, el := range dedupedConcerns {
+		for _, key := range keys {
+			el := currentConcerns[key]
 			var issuesText string
 			if strings.HasPrefix(key, concernOpenTag) {
 				issuesText = fmt.Sprintf("**%s** tag not closed", el.name)
@@ -296,7 +342,8 @@ func DebugShow(opts ...DebugOptions) (out string) {
 					issuesText = strings.Join(el.issues, ", ")
 				}
 			}
-			markdownContent.WriteString(fmt.Sprintf("| %s | %s | %s |\n", key, el.detailsHtml(), issuesText))
+			fmt.Fprintf(&markdownContent, "| %s | %s | %s |\n",
+				markdownCell(key), markdownCell(el.details()), markdownCell(issuesText))
 		}
 
 		b.Html().R(
@@ -308,7 +355,7 @@ func DebugShow(opts ...DebugOptions) (out string) {
 				b.Script().T(tableJS),
 				b.H2().T("Element Concerns"),
 				b.P().R(
-					b.F("Total issues: %d", len(dedupedConcerns)),
+					b.F("Total issues: %d", len(keys)),
 				),
 				b.ButtonClass("clear-button", "onclick", "clearIssues()").T("Clear Issues"),
 
@@ -330,18 +377,20 @@ func DebugShow(opts ...DebugOptions) (out string) {
 						),
 						b.TBody().R(
 							b.Wrap(func() {
-								for key, el := range dedupedConcerns {
+								for _, key := range keys {
+									el := currentConcerns[key]
 									b.Tr().R(
-										b.Td().T(key),
-										b.Td().T(el.detailsHtml()),
+										b.Td().TE(key),             // the key holds the id, which holds the caller's tag name
+										b.Td().T(el.detailsHtml()), // markup of its own, its fields escaped
 										b.Td().R(
 											b.Wrap(func() {
 												if strings.HasPrefix(key, concernOpenTag) {
-													b.F("<strong>%s</strong> tag not closed", el.name)
+													b.Strong().TE(el.name)
+													b.T(" tag not closed")
 												} else {
 													b.Ul().R(
 														ForEach(el.issues, func(issue string) {
-															b.Li().T(issue)
+															b.Li().TE(issue)
 														}),
 													)
 												}
@@ -361,7 +410,10 @@ func DebugShow(opts ...DebugOptions) (out string) {
 							b.F(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>`),
 							b.F("Copy"),
 						),
-						b.Pre("id", "markdown-content-pre").T(markdownContent.String()),
+						// TE, not T: the Markdown is text to show and copy (the
+						// copy button reads the <pre>'s textContent, which the
+						// browser has unescaped), and it contains caller data.
+						b.Pre("id", "markdown-content-pre").TE(markdownContent.String()),
 					),
 				),
 			),
@@ -371,6 +423,14 @@ func DebugShow(opts ...DebugOptions) (out string) {
 	}
 
 	return
+}
+
+// markdownCell makes s safe to put in one cell of a Markdown table row: a row
+// ends at a line break, so whitespace runs (the issue messages contain a
+// newline and tabs) collapse to a single space, and a pipe would start a new
+// cell, so it is escaped.
+func markdownCell(s string) string {
+	return strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "|", `\|`)
 }
 
 func buildConcernKey(concernType, id string) string {

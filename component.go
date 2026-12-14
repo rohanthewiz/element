@@ -27,9 +27,13 @@ func (f CompFunc) Render(b *Builder) (x any) {
 	return f(b)
 }
 
-// RenderComponents is a convenience function for rendering a list of components in a tree of elements
+// RenderComponents is a convenience function for rendering a list of components in a tree of elements.
+// A nil entry is skipped, as in Builder.RenderComps.
 func RenderComponents(b *Builder, comps ...Component) (x any) {
 	for _, comp := range comps {
+		if comp == nil {
+			continue
+		}
 		comp.Render(b)
 	}
 	return

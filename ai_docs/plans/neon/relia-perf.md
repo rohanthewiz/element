@@ -184,6 +184,28 @@ Removing `html` from `element.go` / `builder_funcs.go` in Phases 1–2 is theref
 
 ### Phase 2: Builder, Pool, Component & Debug Mode Reliability
 
+> **Done 2026-12-14.** Allocations per op, Phase 1 → Phase 2 (Apple M3, mean of 6 runs; ns/op unchanged within noise, B/op +8 for `noDebug`):
+>
+> | Benchmark | allocs/op | target |
+> |---|---:|---:|
+> | `BuilderAllocation` | 6 → **5** | ≤ 5 |
+> | `AttrValueNoQuote` | 5 → **4** | ≤ 4 |
+> | `DivRender` | 6 → **5** | |
+> | `BuilderLargePage` | 12 → **11** | |
+> | pooled benchmarks (`DivRenderPooled`, `BuilderPooled`, `Component`, `ComponentCached`) | 1 → 1 | 1 |
+>
+> `NewBuilder` itself: 5 → 4 (`TestNewBuilderAllocs`). The escape check prints nothing; the playground runs all 8 snippets natively, and the rebuilt `ele.wasm` in Node runs the 8 embedded examples and all 14 tutorial lessons (starter runs, solution passes its check), plus a program covering every Phase 2 API byte-identical to native Go.
+>
+> **Where the implementation departs from the text below:**
+> - **`NewBuilder`'s `b` is a local, not a named result.** Measured: embedding the buffer alone leaves 5 allocations, because the named result `b`, captured by the `Ele`/`Text` closures, is boxed on the heap (`moved to heap: b`); a local that is never reassigned is captured by value. Both changes together give 4.
+> - **`Cached` fills its cache with a silent builder, not `AcquireBuilder()`.** The cache lives for the process, so it must hold production output: a pooled builder follows the global flag, and debug mode switched on during the one fill would cache `data-ele-id` attributes for good. The bypass checks `b.debugOn()` (the builder's switch), not the global flag, so a silent builder in debug mode gets cached bytes.
+> - **Debug issues are stored as plain text and escaped when rendered.** Phase 1 stored HTML (escaped child text, `detailsHtml()` with its SVG icon for an element child), which cannot make clean Markdown, and the odd-attribute message was not escaped at all. Now `checkDebugChildren` records `fmt`'s `%v` and `Element.details()` (plain; replaces `Element.detailsHtml`), the HTML view writes issues and keys with `TE`, and the terminal and Markdown views pass cells through `markdownCell` (whitespace collapsed, `|` escaped), since R's message contains a newline that broke table rows. `detailsHtml` escapes every field, not only the location.
+> - **Dedup is in sorted key order too**, so which of several duplicates is kept no longer depends on map iteration.
+> - **`ReleaseBuilder`'s rule is `keepInPool(b)`**, also refusing silent builders (a pooled one would make a later request ignore debug mode); a predicate so it can be tested deterministically, since `sync.Pool` may drop or reorder anything.
+> - **`WriteTo` does not drain the builder** (unlike `bytes.Buffer.WriteTo`), like `String`/`Bytes`; a short write with no error becomes `io.ErrShortWrite`.
+> - **`HtmlPage` renders its body through `b.RenderComps(body)`**, which skips nil, rather than a new `if`.
+> - **Allocation tests skip under `-race`** (`race_on_test.go`/`race_off_test.go`): `sync.Pool` drops a random quarter of Puts there, so `fmt`'s printer pool misses. `TestRenderDoesNotAllocate` was already marginal under `-race` in Phase 1 (one `F` call, ~0.5 allocs/run, floored to 0); a second `F` made it fail about 40% of runs.
+
 #### [MODIFY] [builder.go](../../../builder.go)
 1. Embed `buf bytes.Buffer` by value inside `Builder` and point `b.s = &b.buf` (after `b.buf.Grow(256)`), removing 1 heap allocation per `NewBuilder()`.
 2. Add unexported `noDebug bool` field and `newSilentBuilder() *Builder` helper for `DebugShow()`. Phase 1 routed every builder method through `b.debugOn()`; make it return `!b.noDebug && debugMode.Load()`.
