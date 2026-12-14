@@ -3,29 +3,57 @@ package element
 import (
 	"bytes"
 	"fmt"
-	"html"
 	"strings"
-
-	"github.com/rohanthewiz/serr"
 )
 
-var singleTags = map[string]bool{
-	"img": true, "br": true, "hr": true, "meta": true,
-	"input": true, "link": true, "t": true,
-	"area": true, "base": true, "col": true, "embed": true,
-	"keygen": true, "param": true, "source": true, "track": true, "wbr": true,
+// isSingleTag reports whether name is a void element (no children, no closing
+// tag) or "t", the pseudo-element for raw text.
+//
+// A switch rather than the map it replaces: every element asks this at least
+// twice (once when opened, once when closed), and a map lookup hashes the name
+// each time, which profiled at ~16% of rendering CPU. The compiler turns a
+// string switch into a length check plus a few comparisons, with no hashing
+// and no memory access beyond the name itself.
+func isSingleTag(name string) bool {
+	switch name {
+	case "img", "br", "hr", "meta", "input", "link", "t",
+		"area", "base", "col", "embed", "keygen", "param", "source", "track", "wbr":
+		return true
+	}
+	return false
 }
 
+// Element is an HTML element whose opening tag has already been written.
+// R, T, TE or F write its children (or text) and its closing tag.
+//
+// Elements are passed and returned by value at every New/R/T call, so the
+// struct's size is the cost of each of those calls. It is kept to 80 bytes on
+// 64-bit platforms (it was 144) by moving everything only debug mode needs
+// behind one pointer:
+//
+//	sb        *bytes.Buffer   8  where the tags are written
+//	name      string         16  lowercased tag name
+//	attrPairs []string       24  key/value pairs, insertion order
+//	class     string         16  the class of a *Class method (see hasClass)
+//	dbg       *debugInfo      8  nil unless created in debug mode
+//	hasClass  bool            1  (+7 padding)
+//
+// attrPairs usually aliases the caller's variadic slice rather than a copy of
+// it (see newElement). That is what makes an element allocation-free, and it
+// holds only as long as nothing reachable from an Element is stored anywhere
+// that outlives the call — the reason debug mode copies out of dbg rather than
+// storing it (see elementConcerns).
 type Element struct {
-	name string // just the base of the element e.g. td, h1
-	id   string // id is the unique element id
-	// seq        int    // seq holds the order of the element - order is not guaranteed, but it is useful for debugging
-	arrayAttrs []string
-	attrPairs  []string // key/value attribute pairs in insertion order (deterministic output)
-	function   string   // function in which the element is created
-	location   string   // file:line_nbr of the element creation
-	sb         *bytes.Buffer
-	issues     []string // issues can hold any issues with the element
+	sb        *bytes.Buffer
+	name      string // just the base of the element e.g. td, h1
+	attrPairs []string
+	// class is written first, before attrPairs, when hasClass is set. It is a
+	// separate field so the *Class methods need not build a new slice to put
+	// "class", class in front of the caller's attributes. hasClass is needed
+	// because an empty class is still a class: b.DivClass("") writes class="".
+	class    string
+	dbg      *debugInfo
+	hasClass bool
 }
 
 func (el Element) Name() string {
@@ -33,38 +61,107 @@ func (el Element) Name() string {
 }
 
 // New creates a new element
+//
+// Prefer the Builder (element.NewBuilder()): its methods do the same thing and
+// keep the buffer out of sight.
 func New(s *bytes.Buffer, el string, attrs ...string) (e Element) {
 	if s == nil {
 		fmt.Println("Please supply a pointer to a string builder to element.New():", el)
 	}
+	return newElement(s, el, IsDebugMode(), attrs)
+}
 
-	e = Element{sb: s, name: lowerName(el)}
-	e.id = e.name
-	if IsDebugMode() {
-		e.id += "-" + genRandomId(6) // generate a random id for the element
-
-		// Stack walks are expensive, so only capture caller info when debugging
-		e.function = serr.FunctionName(serr.FrameLevels.FrameLevel3)
-		e.location = serr.FunctionLoc(serr.FrameLevels.FrameLevel3)
+// newElement creates an element and writes its opening tag.
+//
+// Every public way of making an element (the builder methods, b.Ele, New) is
+// exactly one call above newElement or newElementWithClass. That fixed depth is
+// how newDebugInfo finds the caller's own code on the stack; see
+// debugCallerFrame before adding a layer in between.
+//
+// debug is passed in rather than read here so the caller decides it once: the
+// builder reads it per builder (see Builder.debugOn), New from the global flag.
+//
+// When the attributes need no normalizing (even count, no duplicate keys, not
+// debug mode), attrPairs keeps the caller's slice as is. The variadic slice of
+// a call like b.Div("class", "row") is then built on the caller's stack and an
+// element costs no heap allocation at all.
+func newElement(s *bytes.Buffer, name string, debug bool, attrs []string) Element {
+	// newDebugInfo gets the local name, never e.name. Escape analysis tracks
+	// neither struct fields nor statement order: passing e.name to something
+	// that keeps it would mark all of e as escaping, attrPairs included, and
+	// with it the caller's attrs, on every call, debug or not.
+	name = lowerName(name)
+	e := Element{sb: s, name: name}
+	if debug {
+		e.dbg = newDebugInfo(name)
 	}
 
-	if e.IsText() {
-		e.arrayAttrs = attrs // plain text will use the original list
+	// "t" is a pseudo-element: b.Ele("t", "a", "b") and New(s, "t", "a", "b")
+	// write their "attributes" verbatim as text. It is a single tag, so R on
+	// it stays a no-op, as it always was.
+	if e.name == "t" {
+		if s != nil {
+			for _, a := range attrs {
+				s.WriteString(a)
+			}
+		}
+		return e
+	}
+
+	e.attrPairs = normalizeAttrPairs(e.dbg, attrs)
+	e.writeOpeningTag()
+
+	if e.dbg != nil && !isSingleTag(e.name) {
+		concerns.openTag(e.dbg) // tracked until R/T/TE/F closes it
+	}
+	return e
+}
+
+// newElementWithClass is newElement for the *Class builder methods. The
+// result is the same as passing "class", class in front of attrs (class
+// first, a later "class" in attrs replacing its value in place, an odd count
+// dropping the last item), without building that combined slice.
+//
+// Fast path (production, no "class" key and no duplicate keys in attrs): keep
+// class in its own field and attrs as is, so the element allocates nothing.
+// Otherwise fall back to building the combined, normalized list, which is what
+// every *Class method did before.
+func newElementWithClass(s *bytes.Buffer, name, class string, debug bool, attrs []string) Element {
+	name = lowerName(name) // and not e.name below: see newElement
+	e := Element{sb: s, name: name}
+	if debug {
+		e.dbg = newDebugInfo(name)
+	}
+
+	if len(attrs)%2 != 0 {
+		if e.dbg != nil {
+			// The message shows the list as the caller effectively wrote it,
+			// class included, as it did when the class was prepended.
+			reportOddAttrs(e.dbg, append([]string{"class", class}, attrs...))
+		}
+		attrs = attrs[:len(attrs)-1]
+	}
+
+	if e.dbg == nil && !hasAttrKey(attrs, "class") && !hasDuplicateAttrKey(attrs) {
+		e.class, e.hasClass = class, true
+		e.attrPairs = attrs
 	} else {
-		e.attrPairs = normalizeAttrPairs(e, attrs)
+		pairs := make([]string, 0, len(attrs)+4) // +4: class pair, data-ele-id pair
+		pairs = append(pairs, "class", class)
+		e.attrPairs = appendAttrPairs(pairs, e.dbg, attrs)
 	}
+	e.writeOpeningTag()
 
-	e.writeOpeningTag() // write opening tag right away
-
-	if IsDebugMode() && !e.IsSingleTag() {
-		// Temporarily element id into the issues map as an open tag
-		concerns.UpsertConcern(concernOpenTag, e)
+	if e.dbg != nil && !isSingleTag(e.name) {
+		concerns.openTag(e.dbg)
 	}
-
 	return e
 }
 
 func (el Element) HasAttribute(key, value string) bool {
+	if el.hasClass && key == "class" && value == el.class {
+		return true
+	}
 	for i := 0; i+1 < len(el.attrPairs); i += 2 {
 		if el.attrPairs[i] == key && el.attrPairs[i+1] == value {
 			return true
@@ -131,13 +228,17 @@ func writeAttrValue(sb *bytes.Buffer, val string) {
 }
 
 // Text is an element core function which creates a new text element in the string builder
+//
+// The texts are written straight to s: a text node has no tags, so there is no
+// Element to build.
 func Text(s *bytes.Buffer, texts ...string) (x any) {
 	if s == nil {
 		fmt.Println("Please supply a pointer to a string builder to element.Text()")
+		return
 	}
-	e := Element{sb: s, name: "t"}
-	e.arrayAttrs = texts
-	e.writeOpeningTag() // write opening tag right away
+	for _, t := range texts {
+		s.WriteString(t)
+	}
 	return
 }
 
@@ -146,62 +247,63 @@ func Text(s *bytes.Buffer, texts ...string) (x any) {
 // because New() [element] is called before R (Render)
 // So, essentially this is just to allow any children to render and let us add our ending tag if applicable
 // The return is just to have some value to pass back as an argument of the parent R()
+//
+// Debug checks key off el.dbg, not the global debug flag: an element made
+// while debugging is checked even if debug mode has since been switched off,
+// and one made before it was switched on is not (it has no id to report).
 func (el Element) R(args ...any) (x any) {
-	if el.IsSingleTag() {
-		if IsDebugMode() && len(args) > 0 { // We tried to render children on a single tag -- we shouldn't do that.
-			issue := fmt.Sprintf(`The element is a single tag, but yet has %d child(ren). It should have none.`, len(args))
-			fmt.Printf("![%s] %s\n", el.id, issue)
-			el.issues = append(el.issues, issue)
-			concerns.UpsertConcern(concernOther, el)
+	if isSingleTag(el.name) {
+		if el.dbg != nil && len(args) > 0 { // We tried to render children on a single tag -- we shouldn't do that.
+			concerns.addIssue(el.dbg, fmt.Sprintf(
+				`The element is a single tag, but yet has %d child(ren). It should have none.`, len(args)))
 		}
 		return // Single tags should not have children, so just return
 	}
 
-	if IsDebugMode() {
-		for i, arg := range args {
-			// Not sure, but we may want to deprecate this
-			_, isStruct := arg.(struct{})
-
-			// Check if the argument is a single element tag as we will allow single tags to not be rendered
-			argIsSingleElement := false
-			argEle, isElement := arg.(Element)
-			if isElement && argEle.IsSingleTag() {
-				argIsSingleElement = true
-			}
-
-			// Our standard now is to return an empty value of type any (i.e. nil) to the parent R().
-			// Anything other than nil from the children elements (or struct{}), should be considered an issue
-			// Most likely some literal text was not wrapped in t().
-			if arg != nil && !isStruct && !argIsSingleElement {
-				strArg := ""
-				if isElement {
-					strArg = arg.(Element).detailsHtml() // Get details of the element
-				} else {
-					strArg = fmt.Sprintf("%v", arg) // Convert to string representation
-				}
-
-				issue := fmt.Sprintf(`The %s child is not properly rendered.
-		Did you forget to wrap with builder.Text()? Child: %s`,
-					ToOrdinal(i+1), strArg)
-
-				fmt.Printf("![%s] %s\n", el.id, issue)
-				el.issues = append(el.issues, issue)
-			}
-		}
-
-		if len(el.issues) > 0 {
-			// Add / Replace element in the concerns map
-			concerns.UpsertConcern(concernOther, el)
-		}
+	if el.dbg != nil {
+		checkDebugChildren(el.dbg, args)
 	}
 
 	el.close()
 
-	if IsDebugMode() {
-		// Remove the open tag from concerns
-		concerns.UpsertConcern(concernClosedTag, el)
+	if el.dbg != nil {
+		concerns.closeTag(el.dbg) // Remove the open tag from concerns
 	}
 	return
+}
+
+// checkDebugChildren records an issue for each argument of R that is not a
+// rendered child.
+//
+// Our standard is for children to return an empty value of type any (i.e. nil)
+// to the parent R(). Anything else, bar struct{} and single-tag elements (which
+// need no R), is most likely literal text that was not wrapped in T()/Text().
+//
+// A non-element child is shown escaped: the issue is displayed as HTML by
+// DebugShow, and the child is arbitrary data that may itself contain markup.
+func checkDebugChildren(dbg *debugInfo, args []any) {
+	for i, arg := range args {
+		if arg == nil {
+			continue
+		}
+		if _, isStruct := arg.(struct{}); isStruct { // Not sure, but we may want to deprecate this
+			continue
+		}
+
+		var strArg string
+		if child, isElement := arg.(Element); isElement {
+			if isSingleTag(child.name) {
+				continue // single tags need not be rendered
+			}
+			strArg = child.detailsHtml() // Get details of the element
+		} else {
+			strArg = escapeHTMLString(fmt.Sprintf("%v", arg)) // Convert to string representation
+		}
+
+		concerns.addIssue(dbg, fmt.Sprintf(`The %s child is not properly rendered.
+		Did you forget to wrap with builder.Text()? Child: %s`,
+			ToOrdinal(i+1), strArg))
+	}
 }
 
 // T renders a list of text-only children on an Element
@@ -211,7 +313,12 @@ func (el Element) R(args ...any) (x any) {
 // b.Script().T(js) work, and it is why T stays this way. Use TE for text that
 // came from outside the program.
 func (el Element) T(texts ...string) (x any) {
-	el.R(Text(el.sb, texts...))
+	if el.sb != nil {
+		for _, t := range texts {
+			el.sb.WriteString(t)
+		}
+	}
+	el.finishText(len(texts) > 0)
 	return
 }
 
@@ -231,11 +338,12 @@ func (el Element) T(texts ...string) (x any) {
 //
 //	b.Td().TE(fmt.Sprintf("%s (%s)", name, email))
 func (el Element) TE(texts ...string) (x any) {
-	escaped := make([]string, len(texts))
-	for i, t := range texts {
-		escaped[i] = html.EscapeString(t)
+	if el.sb != nil {
+		for _, t := range texts {
+			writeEscapedHTML(el.sb, t) // escapes as html.EscapeString does, without its allocation
+		}
 	}
-	el.R(Text(el.sb, escaped...))
+	el.finishText(len(texts) > 0)
 	return
 }
 
@@ -243,44 +351,79 @@ func (el Element) TE(texts ...string) (x any) {
 // This eliminates the need to use fmt.Sprintf()
 // Use this when an element has only a single text child
 func (el Element) F(format string, args ...any) (x any) {
-	el.R(Text(el.sb, fmt.Sprintf(format, args...)))
+	if el.sb != nil {
+		// Format straight into the buffer's spare capacity: no intermediate
+		// string, as fmt.Sprintf would make. Not fmt.Fprintf(el.sb, ...): that
+		// calls through an io.Writer, which makes escape analysis treat el as
+		// escaping, and with it the attribute slice el.attrPairs points at.
+		el.sb.Write(fmt.Appendf(el.sb.AvailableBuffer(), format, args...))
+	}
+	el.finishText(format != "")
 	return
 }
 
-func (el Element) writeOpeningTag() {
-	if el.sb != nil {
-		if el.name == "t" { // "t" is a pseudo element representing a list of strings
-			for _, a := range el.arrayAttrs {
-				el.sb.WriteString(a)
-			}
-		} else {
-			el.sb.WriteByte('<')
-			el.sb.WriteString(el.name)
-			for i := 0; i+1 < len(el.attrPairs); i += 2 {
-				el.sb.WriteByte(' ')
-				el.sb.WriteString(el.attrPairs[i])
-				el.sb.WriteString(`="`)
-				writeAttrValue(el.sb, el.attrPairs[i+1])
-				el.sb.WriteByte('"')
-			}
-			el.sb.WriteByte('>')
+// finishText closes an element whose text content T, TE or F has just written.
+//
+// On a void element the text has already gone out after the tag (b.Br().T("x")
+// writes <br>x, valid HTML with the text as a sibling), and there is no closing
+// tag to write. That matches R, which cannot suppress children either, since
+// they are evaluated before R runs. Debug mode reports it only when there was
+// content: b.Br().T() passes nothing, so there is nothing to complain about.
+func (el *Element) finishText(hasContent bool) {
+	if isSingleTag(el.name) {
+		if el.dbg != nil && hasContent {
+			concerns.addIssue(el.dbg, `The element is a single tag, but yet has 1 child(ren). It should have none.`)
 		}
+		return
+	}
+
+	el.close()
+	if el.dbg != nil {
+		concerns.closeTag(el.dbg)
 	}
 }
 
-func (el Element) close() {
-	if !el.IsSingleTag() {
-		el.sb.WriteString("</")
-		el.sb.WriteString(el.name)
-		el.sb.WriteByte('>')
+func (el *Element) writeOpeningTag() {
+	if el.sb == nil {
+		return
 	}
+	el.sb.WriteByte('<')
+	el.sb.WriteString(el.name)
+	if el.hasClass {
+		writeAttr(el.sb, "class", el.class)
+	}
+	for i := 0; i+1 < len(el.attrPairs); i += 2 {
+		writeAttr(el.sb, el.attrPairs[i], el.attrPairs[i+1])
+	}
+	el.sb.WriteByte('>')
 }
 
-func (el Element) details() string {
-	return fmt.Sprintf("Element %s in %s (%s)", el.id, el.function, el.location)
+// writeAttr writes one ` key="value"` attribute.
+func writeAttr(sb *bytes.Buffer, key, val string) {
+	sb.WriteByte(' ')
+	sb.WriteString(key)
+	sb.WriteString(`="`)
+	writeAttrValue(sb, val)
+	sb.WriteByte('"')
 }
 
+// close writes the closing tag. Callers have already checked that the element
+// is not a single tag. A zero Element (or one from New(nil, ...)) has no
+// buffer, and closing it does nothing rather than panic.
+func (el *Element) close() {
+	if el.sb == nil {
+		return
+	}
+	el.sb.WriteString("</")
+	el.sb.WriteString(el.name)
+	el.sb.WriteByte('>')
+}
+
+// detailsHtml describes the element for the debug report. An element made
+// outside debug mode has no debug info, so only its name can be shown.
 func (el Element) detailsHtml() string {
-	copyIcon := `<svg class="copy-icon" onclick="copyToClipboard('` + el.location + `')" title="Copy location" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`
-	return fmt.Sprintf(`<strong>%s</strong> tag %s<br>%s (<strong>%s</strong> %s)`, el.name, el.id, el.function, el.location, copyIcon)
+	if el.dbg != nil {
+		return el.dbg.detailsHtml()
+	}
+	return "<strong>" + el.name + "</strong> tag"
 }

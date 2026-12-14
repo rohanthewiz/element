@@ -1,6 +1,7 @@
 package element
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"math/rand"
@@ -17,13 +18,17 @@ var seededRand = rand.New(rand.NewSource(time.Now().UnixNano()))
 var seededRandLock sync.Mutex
 
 // Satisfy the Stringer interface
+// A zero Element (or one made with a nil buffer) returns "" rather than panic.
 func (el Element) String() string {
+	if el.sb == nil {
+		return ""
+	}
 	return el.sb.String()
 }
 
 // Shortcut for String()
 func (el Element) S() string {
-	return el.sb.String()
+	return el.String()
 }
 
 // Is this a plaintext element
@@ -32,10 +37,7 @@ func (el Element) IsText() bool {
 }
 
 func (el Element) IsSingleTag() bool {
-	if _, ok := singleTags[el.name]; ok {
-		return true
-	}
-	return false
+	return isSingleTag(el.name)
 }
 
 // lowerName lowercases an element name, avoiding an allocation
@@ -53,29 +55,77 @@ func lowerName(s string) string {
 // preserving insertion order so rendered output is deterministic.
 // Duplicate keys keep their first position with the last value winning.
 // Even number of items required or the last item is dropped
-func normalizeAttrPairs(e Element, items []string) []string {
+//
+// Production (dbg == nil) returns items itself whenever it is already valid,
+// which is nearly always: then nothing is allocated and the element points at
+// the caller's variadic slice. Only duplicate keys, or debug mode (which adds
+// data-ele-id), need a new slice.
+//
+// The returned slice may be items, so items "leaks to result" in escape
+// analysis terms, which is harmless: the element is a value in the same call
+// tree as the caller's slice. What must not happen is items leaking anywhere
+// else; see reportOddAttrs.
+func normalizeAttrPairs(dbg *debugInfo, items []string) []string {
 	if len(items)%2 != 0 {
-		issue := fmt.Sprintf(`Even number of arguments required for Element attributes.
-Args: %q dropping %q`, items, items[len(items)-1])
-
-		if IsDebugMode() {
-			fmt.Printf("![%s] %s\n", e.id, issue)
-			e.issues = append(e.issues, issue)
-			concerns.UpsertConcern(concernOther, e)
+		if dbg != nil {
+			reportOddAttrs(dbg, append([]string(nil), items...))
 		}
-
 		items = items[:len(items)-1] // drop the last item
 	}
 
-	pairs := make([]string, 0, len(items)+2)
+	if dbg == nil && !hasDuplicateAttrKey(items) {
+		if len(items) == 0 {
+			return nil
+		}
+		return items
+	}
+
+	return appendAttrPairs(make([]string, 0, len(items)+2), dbg, items)
+}
+
+// appendAttrPairs upserts the key/value pairs of items onto pairs, then, in
+// debug mode, the data-ele-id attribute that ties the element in the page to
+// its entry in the debug report.
+func appendAttrPairs(pairs []string, dbg *debugInfo, items []string) []string {
 	for i := 0; i+1 < len(items); i += 2 {
 		pairs = upsertPair(pairs, items[i], items[i+1])
 	}
-
-	if IsDebugMode() {
-		pairs = upsertPair(pairs, "data-ele-id", e.id) // Add the data-ele-id attribute
+	if dbg != nil {
+		pairs = upsertPair(pairs, "data-ele-id", dbg.id) // Add the data-ele-id attribute
 	}
 	return pairs
+}
+
+// reportOddAttrs records the issue for an odd attribute count. shown must be a
+// copy of the arguments, never the caller's slice: formatting a slice with %q
+// makes it escape, and escape analysis does not care that this only runs in
+// debug mode, so passing the caller's variadic slice here would move it to the
+// heap on every element, in production too.
+func reportOddAttrs(dbg *debugInfo, shown []string) {
+	concerns.addIssue(dbg, fmt.Sprintf(`Even number of arguments required for Element attributes.
+Args: %q dropping %q`, shown, shown[len(shown)-1]))
+}
+
+// hasAttrKey reports whether key appears as a key (an even index) in items.
+func hasAttrKey(items []string, key string) bool {
+	for i := 0; i < len(items); i += 2 {
+		if items[i] == key {
+			return true
+		}
+	}
+	return false
+}
+
+// hasDuplicateAttrKey reports whether any key appears twice in items, an
+// even-length key/value list. Quadratic, which beats a map for the handful of
+// attributes an element has, and allocates nothing.
+func hasDuplicateAttrKey(items []string) bool {
+	for i := 2; i < len(items); i += 2 {
+		if hasAttrKey(items[:i], items[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // upsertPair appends a key/value pair, or updates the value in place
@@ -101,14 +151,58 @@ func genRandString(length int) string {
 
 // genRandomId is a fast generator of a base64 encoded random string
 // based on math.Rand (non-cryptographic)
-// Length specifies the number of bytes to generate, however output is trimmed of any "=" padding
+// Length specifies the number of bytes to generate; the output has no "=" padding
 func genRandomId(length int) string {
 	byts := make([]byte, length)
 	seededRandLock.Lock()
 	seededRand.Read(byts) // Use the seeded generator
 	seededRandLock.Unlock()
-	b64 := base64.URLEncoding.EncodeToString(byts)
-	return strings.TrimRight(b64, "=") // Remove any padding
+	return base64.RawURLEncoding.EncodeToString(byts) // the unpadded alphabet
+}
+
+// writeEscapedHTML writes s to sb escaped exactly as html.EscapeString would
+// (the five characters & ' < > " become &amp; &#39; &lt; &gt; &#34;), but
+// without building the escaped string first: runs of plain text are copied
+// straight from s, so text needing no escaping costs one scan and one write.
+//
+// Byte-wise on purpose, like html.EscapeString: all five are ASCII, so they
+// cannot occur inside a multi-byte UTF-8 sequence, and invalid UTF-8 passes
+// through untouched in both. A fuzz test holds the two to identical output.
+func writeEscapedHTML(sb *bytes.Buffer, s string) {
+	last := 0 // start of the run not yet written
+	for i := 0; i < len(s); i++ {
+		var esc string
+		switch s[i] {
+		case '&':
+			esc = "&amp;"
+		case '\'':
+			esc = "&#39;"
+		case '<':
+			esc = "&lt;"
+		case '>':
+			esc = "&gt;"
+		case '"':
+			esc = "&#34;"
+		default:
+			continue
+		}
+		sb.WriteString(s[last:i])
+		sb.WriteString(esc)
+		last = i + 1
+	}
+	sb.WriteString(s[last:])
+}
+
+// escapeHTMLString is writeEscapedHTML returning a string, for the debug
+// report. It returns s itself when there is nothing to escape.
+func escapeHTMLString(s string) string {
+	if strings.IndexAny(s, `&'<>"`) < 0 {
+		return s
+	}
+	var buf bytes.Buffer
+	buf.Grow(len(s) + len(s)/4)
+	writeEscapedHTML(&buf, s)
+	return buf.String()
 }
 
 // ToOrdinal converts a non-negative integer to its English ordinal string representation.
@@ -202,7 +296,7 @@ func PrettyHTML(html string) string {
 			}
 
 			isInline := inlineElements[strings.ToLower(tagName)]
-			isSelfClosing := singleTags[strings.ToLower(tagName)]
+			isSelfClosing := isSingleTag(strings.ToLower(tagName))
 
 			// Add newline and indentation for non-inline elements
 			if !isInline && i > 0 && !lastWasText {

@@ -1,6 +1,8 @@
 package element
 
 import (
+	"bytes"
+	"html"
 	"strings"
 	"testing"
 )
@@ -136,4 +138,53 @@ func BenchmarkAttrValueWithQuote(b *testing.B) {
 		bld := NewBuilder()
 		bld.Div("class", `btn "primary"`, "data-id", `batch-"1234"`).R()
 	}
+}
+
+// writeEscapedHTML replaced html.EscapeString in TE, and escapeHTMLString is
+// its string form for the debug report. Both must escape exactly as
+// html.EscapeString does; this table names the cases, FuzzEscapeHTML searches
+// for others.
+func TestEscapeHTMLMatchesStdlib(t *testing.T) {
+	for _, s := range []string{
+		"",
+		"plain text",
+		`& ' < > "`,
+		"&amp; already escaped",
+		"<<>>&&''\"\"",
+		"trailing <",
+		"> leading",
+		"héllo <wörld> ✓",
+		"\xff\xfe<invalid utf-8>",
+		"a\x00<b",
+	} {
+		want := html.EscapeString(s)
+
+		var buf bytes.Buffer
+		writeEscapedHTML(&buf, s)
+		if got := buf.String(); got != want {
+			t.Errorf("writeEscapedHTML(%q) = %q, want %q", s, got, want)
+		}
+		if got := escapeHTMLString(s); got != want {
+			t.Errorf("escapeHTMLString(%q) = %q, want %q", s, got, want)
+		}
+	}
+}
+
+func FuzzEscapeHTML(f *testing.F) {
+	for _, s := range []string{"", "plain", `<a href="x">'&'</a>`, "\xff<", "&#39;"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		want := html.EscapeString(s)
+
+		var buf bytes.Buffer
+		buf.WriteString("prefix|") // writes must append, not overwrite
+		writeEscapedHTML(&buf, s)
+		if got := buf.String(); got != "prefix|"+want {
+			t.Errorf("writeEscapedHTML(%q) = %q, want %q", s, got, "prefix|"+want)
+		}
+		if got := escapeHTMLString(s); got != want {
+			t.Errorf("escapeHTMLString(%q) = %q, want %q", s, got, want)
+		}
+	})
 }

@@ -16,13 +16,23 @@ func NewBuilder() (b *Builder) {
 	b = &Builder{}
 	b.s = bytes.NewBuffer(make([]byte, 0, 256))
 
+	// Calls newElement directly, not New, so b.Ele sits at the same stack
+	// depth as the builder methods for debug locations (see debugCallerFrame).
 	b.Ele = func(el string, attrPairs ...string) Element {
-		return New(b.s, el, attrPairs...)
+		return newElement(b.s, el, b.debugOn(), attrPairs)
 	}
 	b.Text = func(attrPairs ...string) (x any) {
 		return Text(b.s, attrPairs...)
 	}
 	return
+}
+
+// debugOn reports whether elements made by this builder record debug
+// information. The builder methods pass it to newElement, which then needs no
+// global lookups of its own; one place to change if a builder should ever be
+// exempt from debug mode.
+func (b *Builder) debugOn() bool {
+	return debugMode.Load()
 }
 
 // B is a convenience function for NewBuilder

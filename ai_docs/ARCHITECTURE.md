@@ -78,21 +78,37 @@ The `Element` struct represents an HTML element during construction:
 
 ```go
 type Element struct {
-    name       string            // Tag name (div, p, span, etc.)
-    id         string            // Debug-mode tracking ID
-    attrs      map[string]string // Element attributes
-    sb         *bytes.Buffer  // Reference to builder's buffer
-    issues     []string          // Debug-mode issues
-    function   string            // Creation context (debug)
-    location   string            // File:line (debug)
+    sb        *bytes.Buffer // Reference to builder's buffer
+    name      string        // Tag name (div, p, span, etc.)
+    attrPairs []string      // Key/value pairs, insertion order
+    class     string        // Class from a *Class method (written first when hasClass)
+    dbg       *debugInfo    // nil unless created in debug mode
+    hasClass  bool
 }
 ```
 
+80 bytes on 64-bit platforms. Elements are passed by value at every call, so
+everything only debug mode needs (id, function, location, issues) sits behind
+the one `dbg` pointer.
+
 **Lifecycle:**
-1. `New()` - Creates element, writes opening tag immediately
+1. `newElement()` / `newElementWithClass()` - Creates element, writes opening tag immediately.
+   Every builder method, `b.Ele` and `New` call one of these directly (one frame deep;
+   debug locations rely on that, see `debugCallerFrame`).
 2. Attributes written as part of opening tag
 3. Children rendered via termination methods
-4. `R()`/`T()`/`F()` - Writes closing tag
+4. `R()`/`T()`/`TE()`/`F()` - Writes closing tag
+
+**Zero-allocation rendering:** `attrPairs` aliases the caller's variadic slice
+when it needs no normalizing (even count, no duplicate keys, not debug mode),
+so that slice stays on the caller's stack and a rendered element costs no heap
+allocation. That holds only while nothing reachable from an Element escapes:
+Go's escape analysis is neither field- nor flow-sensitive, so storing `el.dbg`,
+passing `e.name` to something that keeps it, or `fmt.Fprintf(el.sb, ...)` (an
+interface call) would send every caller's attribute slice to the heap, even in
+production. `TestRenderDoesNotAllocate` guards this; check with
+`go build -gcflags=-m . 2>&1 | grep -E 'leaking param: (items|attrs|attrPairs)$'`
+(no output expected).
 
 ### Builder Struct
 
@@ -152,6 +168,14 @@ The debug system (`element_debug.go`) provides runtime issue detection:
 - Children on single-tag elements
 - Malformed attribute pairs
 
+**Debug State:** each debug-mode element holds a `*debugInfo` shared by all
+copies of the Element. The `concerns` map stores immutable `debugInfo` *values*
+(open tags under `open_tag-<id>`, issues under `other-<id>`), never that pointer:
+storing it would make Elements escape (see above), and immutable entries let
+`DebugShow` read a shallow snapshot while other goroutines render. Issues are
+appended to the shared pointer under the map's lock, and each write stores the
+whole list, so issues found at creation and in `R()` are each kept once.
+
 **Debug UI Features:**
 - Tabbed HTML/Markdown views
 - Copy-to-clipboard for element locations
@@ -160,4 +184,4 @@ The debug system (`element_debug.go`) provides runtime issue detection:
 
 ---
 
-*Document last updated: March 2026*
+*Document last updated: December 2026*

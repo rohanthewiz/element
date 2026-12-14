@@ -100,6 +100,26 @@ Removing `html` from `element.go` / `builder_funcs.go` in Phases 1–2 is theref
 
 ### Phase 1: Core Element Layout, Zero-Alloc Fast Path & Single-Tag Switch
 
+> **Done 2026-12-14.** Allocations per op, before → after (Apple M3, mean of 6 runs):
+>
+> | Benchmark | ns/op | allocs/op |
+> |---|---:|---:|
+> | `DivRenderPooled` | 343 → 152 | 7 → **1** |
+> | `Component` | 663 → 282 | 13 → **1** |
+> | `BuilderLargePagePooled` | 4,702 → 1,594 | 62 → **5** |
+> | `BuilderAllocation` | 573 → 256 | 13 → **6** |
+> | `AttrValueNoQuote` | 198 → 130 | 7 → **5** |
+>
+> `BuilderLargePagePooled` stays at 5, not 1: four of them come from the benchmark passing `b.Meta(...)` to `R` unterminated, which boxes the 80-byte Element into an `any` and its attribute slice with it (the case this plan already puts outside the target; `.R()` on them would make it 1). `BuilderAllocation` and `AttrValueNoQuote` are now all `NewBuilder` allocations (Phase 2). The escape check (Verification step 2) prints nothing; `TestRenderDoesNotAllocate` pins 0 allocs for a render with plain, `*Class`, `T`, `TE`, `F` and void elements.
+>
+> **Where the implementation departs from the text below**, each found by checking `-gcflags=-m`:
+> - **Phase 2's `element_debug.go` items 1–3 moved here, as a value map.** Once `Element` holds a shared `*debugInfo`, the concerns map has to change in the same step. It stores immutable `debugInfo` **values** (`map[string]debugInfo`), not `*debugInfo`: escape analysis is not field-sensitive, so storing `el.dbg` makes the whole Element escape, attrs included (verified in a scratch module: storing the pointer → `leaking param: e`, storing a copy → `leaking param content: e`). Issues are appended to the shared pointer under the lock and each `addIssue` stores a fresh copy with the whole list, so no snapshot deep copy is needed and the lost-issue bug is fixed (`TestDebugKeepsEveryIssueOnce`). `UpsertConcern` became `openTag` / `closeTag` / `addIssue`.
+> - **`Element.F` uses `el.sb.Write(fmt.Appendf(el.sb.AvailableBuffer(), ...))`, not `fmt.Fprintf(el.sb, ...)`**: the io.Writer interface call makes `el` escape.
+> - **`newDebugInfo(name)` takes the local `name`, never `e.name`**: escape analysis is also not flow-sensitive, so passing a field of `e` to the heap-allocated record made `attrs` leak.
+> - **Frame depth is a constant, `debugCallerFrame = 4`** (caller → entry point → constructor → `newDebugInfo` → serr), since every entry point, `New` included, now calls a constructor directly. Direct `New(...)` callers now get their own location; before, they recorded their caller's caller. The `Fieldset`/`FieldsetClass` aliases call the constructor directly too (they used to record a library line). `TestDebugLocation` pins all of them.
+> - **No `noDebug` field yet.** Builder methods pass `b.debugOn()`, one method that today returns the global flag; Phase 2 adds `noDebug` there.
+> - `Element.attrPairs` now aliases the caller's slice, so `HasAttribute` sees later writes to a slice the caller passed with `attrs...` (rendering is unaffected: the tag is already written).
+
 #### [MODIFY] [element.go](../../../element.go)
 1. **Replace `singleTags` map lookup with inlineable `isSingleTag(name string) bool` switch** (keep `IsSingleTag()` method calling `isSingleTag(el.name)`). Remove the redundant `if !el.IsSingleTag()` check inside `close()` (which is only invoked after `IsSingleTag()` already returned `false`).
 2. **Slim down `Element` and isolate debug metadata into `*debugInfo`:**
@@ -166,11 +186,11 @@ Removing `html` from `element.go` / `builder_funcs.go` in Phases 1–2 is theref
 
 #### [MODIFY] [builder.go](../../../builder.go)
 1. Embed `buf bytes.Buffer` by value inside `Builder` and point `b.s = &b.buf` (after `b.buf.Grow(256)`), removing 1 heap allocation per `NewBuilder()`.
-2. Add unexported `noDebug bool` field and `newSilentBuilder() *Builder` helper for `DebugShow()`.
+2. Add unexported `noDebug bool` field and `newSilentBuilder() *Builder` helper for `DebugShow()`. Phase 1 routed every builder method through `b.debugOn()`; make it return `!b.noDebug && debugMode.Load()`.
 3. Add `Len() int`, `Grow(n int)` and `WriteTo(w io.Writer) (int64, error)` on `*Builder` (Decisions 1; `io` is added to the playground symbols in Phase 0).
 
 #### [MODIFY] [builder_funcs.go](../../../builder_funcs.go)
-1. **`Builder.F`:** Use `fmt.Fprintf(b.s, format, args...)` directly instead of `b.WriteString(fmt.Sprintf(...))`.
+1. **`Builder.F`:** Use `b.s.Write(fmt.Appendf(b.s.AvailableBuffer(), format, args...))` instead of `b.WriteString(fmt.Sprintf(...))` (as `Element.F` does since Phase 1: no intermediate string, no io.Writer interface call).
 2. **`Builder.TE`:** Use `writeEscapedHTML(b.s, str)` directly instead of `b.WriteString(html.EscapeString(str))` (0 allocs; removes `"html"` import).
 3. **Nil-component guards:** Skip `nil` entries in `Builder.RenderComps` and guard `if body != nil` in `Builder.HtmlPage`.
 
@@ -191,6 +211,8 @@ Removing `html` from `element.go` / `builder_funcs.go` in Phases 1–2 is theref
 
 #### [MODIFY] [element_debug.go](../../../element_debug.go)
 > **Yaegi compatibility preserved:** Keep `_ "embed"`, both `//go:embed assets/debug_table.{js,css}` var declarations, and `\tclear(con.cmap)` verbatim so `playground/wasm/runner/runner.go`'s `elementCompat` continues to match without modification.
+> **Items 1–3 were done in Phase 1**, as `map[string]debugInfo` (immutable values, not pointers); see the Phase 1 note. Item 4 remains.
+
 1. Store `cmap map[string]*debugInfo` instead of `map[string]Element` — **eliminates the `*bytes.Buffer` memory leak** and prevents `Element.attrPairs`/`sb` escape.
 2. **One shared `*debugInfo`, so no append-merge.** The element, its open-tag entry and its `concernOther` entry all point at the same `debugInfo`. That alone fixes the lost-issue bug (today `normalizeAttrPairs` appends the odd-attribute issue to a *copy* of the `Element`, and `R` later overwrites the map entry with an element that lacks it). The originally proposed "append new issues to the existing entry" would now duplicate issues, because the stored entry is the very pointer being appended to. `concernOther` just stores the pointer.
 3. **Issue writes and snapshots go through the lock.** Because `DebugShow` can read the same `debugInfo` another goroutine is still rendering:
