@@ -1,10 +1,6 @@
 package components
 
-import (
-	"fmt"
-
-	"github.com/rohanthewiz/element"
-)
+import "github.com/rohanthewiz/element"
 
 // -----------------------------------------------------------------------------
 // Alert Component
@@ -36,7 +32,7 @@ func (a Alert) Render(b *element.Builder) (x any) {
 	if alertType == "" {
 		alertType = AlertInfo
 	}
-	alertClass := fmt.Sprintf("alert alert-%s", alertType)
+	alertClass := "alert alert-" + string(alertType) // concatenation: same output as fmt's %s, no fmt
 	if a.Dismissible {
 		alertClass += " alert-dismissible"
 	}

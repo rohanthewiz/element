@@ -391,12 +391,24 @@ func (m MultiCheckbox) Render(b *element.Builder) (x any) {
 					label := orDefault(o.Label, o.Value)
 					title := orDefault(o.Title, label)
 
-					attrs := []string{"type", "checkbox", "class", "mcb-cb", "value", html.EscapeString(o.Value)}
+					// Formatted once: it goes in data-count and in the
+					// "(n)" after the name.
+					var countStr string
+					if counts {
+						countStr = strconv.Itoa(o.Count)
+					}
+
+					// 14 is every pair below (3 fixed + name, data-count,
+					// checked, disabled). A constant capacity lets the
+					// slice live on the stack, and the appends never
+					// regrow it.
+					attrs := make([]string, 0, 14)
+					attrs = append(attrs, "type", "checkbox", "class", "mcb-cb", "value", html.EscapeString(o.Value))
 					if m.Name != "" {
 						attrs = append(attrs, "name", m.Name)
 					}
 					if counts {
-						attrs = append(attrs, "data-count", strconv.Itoa(o.Count))
+						attrs = append(attrs, "data-count", countStr)
 					}
 					if o.Checked || selected[o.Value] {
 						attrs = append(attrs, "checked", "checked")
@@ -405,12 +417,15 @@ func (m MultiCheckbox) Render(b *element.Builder) (x any) {
 						attrs = append(attrs, "disabled", "disabled")
 					}
 
+					// .R() on the void <input> writes nothing, but keeps the
+					// Element out of R's ...any arguments: boxed into an
+					// interface, it would carry attrs to the heap with it.
 					b.LabelClass("mcb-opt", "title", html.EscapeString(title)).R(
-						b.Input(attrs...),
+						b.Input(attrs...).R(),
 						b.SpanClass("mcb-name").TE(label),
 						b.Wrap(func() {
 							if counts {
-								b.SpanClass("mcb-count").T("(" + strconv.Itoa(o.Count) + ")")
+								b.SpanClass("mcb-count").T("(", countStr, ")") // three writes, no concatenated string
 							}
 						}),
 					)

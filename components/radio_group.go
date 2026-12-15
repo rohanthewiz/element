@@ -34,12 +34,23 @@ func (r RadioGroup) Render(b *element.Builder) (x any) {
 		groupClass += " " + r.Class
 	}
 
-	fsAttrs := []string{"class", groupClass}
+	// The <fieldset> carries the group's aria-invalid / aria-describedby,
+	// as the single-control fields put them on their control, so a screen
+	// reader announces the error or help text on entering the group. The
+	// ids come from Name (renderFieldMessages below writes "<Name>-error" /
+	// "<Name>-help"), so without a Name there is nothing unique to point at.
+	//
+	// Capacity 6 covers disabled (2) + aria-invalid and aria-describedby (4),
+	// a constant, so the slice can stay on the stack.
+	fsAttrs := make([]string, 0, 6)
 	if r.Disabled {
 		fsAttrs = append(fsAttrs, "disabled", "disabled")
 	}
+	if r.Name != "" {
+		fsAttrs = append(fsAttrs, describedByAttrs(r.Name, r.HelpText, r.Error)...)
+	}
 
-	b.FieldSet(fsAttrs...).R(
+	b.FieldSetClass(groupClass, fsAttrs...).R(
 		b.Wrap(func() {
 			if r.Legend != "" {
 				b.LegendClass("form-label").R(

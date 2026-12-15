@@ -1,6 +1,7 @@
 package components
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -305,5 +306,32 @@ func TestMultiCheckbox_NoFilterHistory(t *testing.T) {
 	}
 	if css := (MultiCheckbox{}).styleRules("f"); strings.Contains(css, "mcb-history") || strings.Contains(css, "mcb-filter-wrap") {
 		t.Errorf("did not expect history rules:\n%s", css)
+	}
+}
+
+// Each option's attributes live on the stack: its <input> is closed with
+// .R() inside the label's R, so the Element is never boxed into an any (which
+// would move the attribute slice to the heap, once per option). Ten options
+// and forty must allocate the same number of times. Counts stay below 100,
+// whose strconv.Itoa strings are static and so allocate nothing.
+func TestMultiCheckbox_AllocsIndependentOfOptions(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocation counts differ under -race")
+	}
+	allocsFor := func(n int) float64 {
+		opts := make([]CheckOption, n)
+		for i := range opts {
+			opts[i] = CheckOption{Value: "acme/prod/" + strconv.Itoa(i), Count: i, Disabled: i%7 == 0}
+		}
+		m := MultiCheckbox{ID: "f", Name: "folder", Options: opts, CountNoun: "DAG", Selected: []string{"acme/prod/3"}}
+		b := element.NewBuilder()
+		b.Grow(64 << 10)
+		return testing.AllocsPerRun(50, func() {
+			b.Reset()
+			m.Render(b)
+		})
+	}
+	if few, many := allocsFor(10), allocsFor(40); few != many {
+		t.Errorf("allocations grow with options: %v for 10, %v for 40", few, many)
 	}
 }

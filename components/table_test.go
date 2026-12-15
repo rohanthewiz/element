@@ -1,6 +1,8 @@
 package components
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -269,5 +271,97 @@ func TestTable_Render_Advanced(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Numeric cells are formatted with strconv.Append* into a stack buffer. The
+// text must be exactly what strconv.Format* gave before, including values
+// longer than the 32-byte buffer (1e308 is 309 digits in 'f' form).
+func TestTable_NumericCellsFormatting(t *testing.T) {
+	tests := []struct {
+		v    any
+		want string
+	}{
+		{0, "0"}, {-1, "-1"}, {math.MaxInt, strconv.Itoa(math.MaxInt)}, {math.MinInt, strconv.Itoa(math.MinInt)},
+		{int64(math.MaxInt64), "9223372036854775807"}, {int64(math.MinInt64), "-9223372036854775808"},
+		{uint64(math.MaxUint64), "18446744073709551615"},
+		{3.14, "3.14"}, {-0.0, "0"}, {math.Copysign(0, -1), "-0"}, {1e21, "1000000000000000000000"},
+		{5e-324, strconv.FormatFloat(5e-324, 'f', -1, 64)},
+		{1e308, strconv.FormatFloat(1e308, 'f', -1, 64)},
+		{math.NaN(), "NaN"}, {math.Inf(1), "+Inf"}, {math.Inf(-1), "-Inf"},
+		{float32(0.1), "0.1"}, {float32(16777217), "16777216"},
+		{true, "true"}, {false, "false"},
+	}
+	for _, tt := range tests {
+		b := element.NewBuilder()
+		Table{Rows: [][]any{{tt.v}}}.Render(b)
+		if want := "<td>" + tt.want + "</td>"; !strings.Contains(b.String(), want) {
+			t.Errorf("cell %#v: want %s\ngot: %s", tt.v, want, b.String())
+		}
+	}
+}
+
+// Column attributes are built once per render and shared by every row; each
+// column keeps its own pairs, and a cell past the last column gets none.
+func TestTable_ColumnAttrsPerColumn(t *testing.T) {
+	b := element.NewBuilder()
+	Table{
+		Columns: []Column{
+			{Header: "plain"},
+			{Header: "class", Class: "c1"},
+			{Header: "align", Align: "right"},
+			{Header: "both", Class: "c3", Align: "center"},
+		},
+		Rows: [][]any{{"a", "b", "c", "d", "extra"}, {"a2", "b2", "c2", "d2"}},
+	}.Render(b)
+	got := b.String()
+
+	want := `<tr><td>a</td><td class="c1">b</td><td style="text-align:right">c</td>` +
+		`<td class="c3" style="text-align:center">d</td><td>extra</td></tr>` +
+		`<tr><td>a2</td><td class="c1">b2</td><td style="text-align:right">c2</td>` +
+		`<td class="c3" style="text-align:center">d2</td></tr>`
+	if !strings.Contains(got, want) {
+		t.Errorf("body rows:\nwant %s\ngot  %s", want, got)
+	}
+}
+
+// renderCell formats the common numeric kinds without allocating. The
+// values are boxed into the []any up front, as a caller's rows are.
+func TestRenderCell_NumbersDoNotAllocate(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocation counts differ under -race")
+	}
+	b := element.NewBuilder()
+	b.Grow(4 << 10) // the buffer never grows during the runs
+	for _, v := range []any{12345, int64(-9876543210), uint64(math.MaxUint64), 3.25, float32(1.5), true} {
+		allocs := testing.AllocsPerRun(100, func() {
+			b.Reset()
+			renderCell(b, v)
+		})
+		if allocs != 0 {
+			t.Errorf("renderCell(%T) allocates %v times, want 0", v, allocs)
+		}
+	}
+}
+
+// A table's allocations are per render, never per row or cell: column
+// attributes are built once, and cells format into stack buffers. The same
+// table with 5 and with 50 rows must allocate the same number of times.
+func TestTable_AllocsIndependentOfRows(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocation counts differ under -race")
+	}
+	allocsFor := func(rows int) float64 {
+		tbl := benchTable() // shared with the benchmarks: aligned and classed columns, every scalar kind
+		tbl.Rows = tbl.Rows[:rows]
+		b := element.NewBuilder()
+		b.Grow(64 << 10) // pre-grown, so buffer growth is not counted
+		return testing.AllocsPerRun(50, func() {
+			b.Reset()
+			tbl.Render(b)
+		})
+	}
+	if few, many := allocsFor(5), allocsFor(50); few != many {
+		t.Errorf("allocations grow with rows: %v for 5 rows, %v for 50", few, many)
 	}
 }

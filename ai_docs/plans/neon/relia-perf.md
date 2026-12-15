@@ -293,6 +293,30 @@ Rewrite `PrettyHTML(html string) string` keeping 100% compatibility with existin
 
 ### Phase 4: Component Reliability & Hot-Loop Performance
 
+> **Done 2026-12-14.** New `components/benchmarks_test.go`, pooled builder, Apple M3, mean of 6 runs; "before" is the new benchmarks run against the old components:
+>
+> | Benchmark | ns/op | B/op | allocs/op |
+> |---|---:|---:|---:|
+> | `TableRender` (50 rows × 5 columns, 4 aligned/classed) | 26,603 → **16,294** | 15,597 → **617** | 519 → **15** |
+> | `TableRenderHeaders` (same, from `Headers`) | 13,604 → 12,289 | 1,256 → 344 | 56 → **2** |
+> | `MultiCheckboxRender` (40 options with counts) | 17,274 → 14,505 | 19,632 → 4,873 | 169 → **43** |
+> | `PaginationRender` | 1,354 → 1,377 | 152 → 152 | 9 → 9 |
+>
+> Table and MultiCheckbox allocations no longer grow with rows or options (pinned by `TestTable_AllocsIndependentOfRows`, `TestMultiCheckbox_AllocsIndependentOfOptions` and `TestRenderCell_NumbersDoNotAllocate`; reverting either optimization fails them: 44 vs 269 allocs for 5 vs 50 rows, 57 vs 117 for 10 vs 40 options). MultiCheckbox's remaining 43 are per render, half of them `styleRules`. Pagination's 9 are one URL string per link, as with `fmt`; its change is correctness, not speed. Root benchmarks are unchanged from Phase 3.
+>
+> Verified: `go test` and `go test -race` (headless-Chrome test included), `go vet`, the escape check prints nothing, all examples build. A scratch program rendering 45 configurations of the seven components gives byte-identical HTML before and after, except the intended changes (percent-encoded/empty `BaseURL`, out-of-range pages, untitled Modal, RadioGroup with error/help, `MaxInt` progress). That program also gives byte-identical output under yaegi. The native runner runs all 8 snippets, 14 lesson starters and 13 solutions (every check passes); the rebuilt `ele.wasm` in Node gives the same `html` for all 36 programs (debug ids masked).
+>
+> **Where the implementation departs from the text below:**
+> - **ProgressBar overflowed on 64-bit too.** The baseline showed a full bar at `math.MaxInt` rendering `width:0%` (`val*100` wraps to `-100`). `int64(val)*100` alone only fixes 32-bit builds, so `percentOf` multiplies in int64 up to `MaxInt64/100` and divides `maxVal` by 100 first past it (off by at most one there, never above 100). `TestPercentOf` checks the edges and 100,000 random pairs.
+> - **The per-option MultiCheckbox cost was the `<input>` itself.** `b.Input(attrs...)` passed unterminated to the label's `R` is boxed into an `any`, taking the attribute slice to the heap (the case Phase 1 put outside the target). `b.Input(attrs...).R()` keeps it on the stack. The count span keeps its `b.Wrap`: an element opens when created, so a conditional child inside `R(...)` needs one, and the closure does not allocate. Only the concatenation went (`T("(", countStr, ")")`).
+> - **Table column attributes share one backing array** (`bodyCellAttrs`: two allocations plus one `text-align:` string per aligned column), each column's slice capped with a three-index slice. Sharing is safe because element never writes into a caller's attribute slice (dedup builds a new one). `renderCells` became a plain function, since its value receiver copied the ~190-byte `Table` once per row. Numbers use `strconv.Append*` into a `[32]byte`; a float longer than that (`1e308` in `'f'` form) grows onto the heap, as `Format*` did.
+> - **Constant-capacity attribute slices** in Modal (`make([]string, 0, 8)`), RadioGroup (`0, 6`) and MultiCheckbox (`0, 14`) stay on the stack, checked with `-gcflags=-m`. RadioGroup now uses `FieldSetClass`, the `*Class` fast path.
+> - **Benchmarks are in `components/benchmarks_test.go`,** not `table_test.go`, beside MultiCheckbox and Pagination ones. They use `b.N` loops, because the module is `go 1.22` and `b.Loop` needs 1.24. `components` got its own `race_on_test.go`/`race_off_test.go` for the allocation pins.
+>
+> **Release note** (no CHANGELOG; tags carry one line, so this is for the next tag or GitHub release):
+> > **`Pagination.BaseURL` is now literal apart from its first `%d`.** It no longer goes through `fmt.Sprintf`, so percent-encoded URLs work (`/q?s=a%20b&page=%d` used to come out as `/q?s=a                  10&page=%!d(MISSING)`), and an empty `BaseURL` gives `href=""` instead of `%!(EXTRA int=1)`. If you doubled percent signs for `fmt` (`a%%20b`), undo that; other verbs (`%03d`, `%v`) are no longer substituted.
+> > Also: `Pagination` clamps an out-of-range `CurrentPage`; `Modal` omits `aria-labelledby` when it has no `Title`; `RadioGroup` puts `aria-invalid`/`aria-describedby` on its `<fieldset>`; `ProgressBar` no longer overflows on very large values; `Table` and `MultiCheckbox` allocate per render instead of per row/option (a 50-row table: 519 → 15 allocations).
+
 #### [MODIFY] [components/pagination.go](../../../components/pagination.go)
 1. Clamp `currentPage := min(max(p.CurrentPage, 1), p.TotalPages)` (matching `ProgressBar` and `Tabs`).
 2. Replace `fmt.Sprintf(p.BaseURL, n)` with `p.pageURL(n)` using `strings.Replace(p.BaseURL, "%d", strconv.Itoa(n), 1)` (safe with percent-encoded URLs like `%20` and empty `BaseURL`, zero `fmt` overhead).

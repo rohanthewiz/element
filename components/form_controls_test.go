@@ -136,3 +136,42 @@ func TestRadioGroup_Render(t *testing.T) {
 		t.Errorf("expected exactly one checked radio, got: %s", got)
 	}
 }
+
+// The fieldset points screen readers at the group's error or help text, as
+// FormField and the other single-control fields do on their control, and
+// the id it names is one the group actually renders.
+func TestRadioGroup_DescribedBy(t *testing.T) {
+	opts := []SelectOption{{Value: "free"}, {Value: "pro"}}
+	tests := []struct {
+		name     string
+		group    RadioGroup
+		fieldset string // the whole opening tag
+		targetID string // the id aria-describedby names; "" for none
+	}{
+		{"error", RadioGroup{Name: "plan", Options: opts, Error: "Pick one", HelpText: "ignored while there is an error"},
+			`<fieldset class="form-field has-error radio-group" aria-invalid="true" aria-describedby="plan-error">`, "plan-error"},
+		{"help text", RadioGroup{Name: "plan", Options: opts, HelpText: "Billed monthly", Disabled: true},
+			`<fieldset class="form-field radio-group" disabled="disabled" aria-describedby="plan-help">`, "plan-help"},
+		{"neither", RadioGroup{Name: "plan", Options: opts},
+			`<fieldset class="form-field radio-group">`, ""},
+		// Without a Name the message ids are not unique ("-error"), so the
+		// fieldset names none
+		{"no name", RadioGroup{Options: opts, Error: "Pick one"},
+			`<fieldset class="form-field has-error radio-group">`, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := element.NewBuilder()
+			tt.group.Render(b)
+			got := b.String()
+
+			if !strings.HasPrefix(got, tt.fieldset) {
+				t.Errorf("fieldset tag:\nwant %s\ngot  %s", tt.fieldset, got)
+			}
+			if tt.targetID != "" && !strings.Contains(got, `id="`+tt.targetID+`"`) {
+				t.Errorf("aria-describedby names %q, which is not rendered\ngot: %s", tt.targetID, got)
+			}
+		})
+	}
+}

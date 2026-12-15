@@ -1,6 +1,8 @@
 package components
 
 import (
+	"math"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -92,5 +94,58 @@ func TestProgressBar_ClampsValue(t *testing.T) {
 
 	if !strings.Contains(got, `aria-valuenow="100"`) || !strings.Contains(got, "width:100%") {
 		t.Errorf("ProgressBar should clamp value to max, got: %s", got)
+	}
+}
+
+// A full bar at the largest int used to wrap val*100 and render as 0%.
+func TestProgressBar_HugeValues(t *testing.T) {
+	b := element.NewBuilder()
+	ProgressBar{Value: math.MaxInt, Max: math.MaxInt, ShowValue: true}.Render(b)
+	got := b.String()
+
+	if !strings.Contains(got, "width:100%") || !strings.Contains(got, ">100%</div>") {
+		t.Errorf("ProgressBar at MaxInt/MaxInt should be 100%%, got: %s", got)
+	}
+}
+
+func TestPercentOf(t *testing.T) {
+	tests := []struct{ val, max, want int }{
+		{0, 1, 0}, {1, 3, 33}, {2, 3, 66}, {99, 100, 99}, {1, 1, 100},
+		// val*100 past MaxInt32: wrapped where int is 32 bits
+		{30_000_000, 60_000_000, 50},
+		{math.MaxInt32, math.MaxInt32, 100},
+		{math.MaxInt32 - 1, math.MaxInt32, 99},
+		// val*100 past MaxInt64: wrapped on 64-bit too
+		{math.MaxInt, math.MaxInt, 100},
+		{0, math.MaxInt, 0},
+	}
+	for _, tt := range tests {
+		if got := percentOf(tt.val, tt.max); got != tt.want {
+			t.Errorf("percentOf(%d, %d) = %d, want %d", tt.val, tt.max, got, tt.want)
+		}
+	}
+
+	// Random values across the whole range, the large ones included: always
+	// within [0, 100], and at most 1 from the exact percentage (the
+	// documented error past MaxInt64/100; below it the result is exact).
+	// int64(math.MaxInt) keeps every value an int on a 32-bit build too.
+	rng := rand.New(rand.NewSource(1))
+	for i := 0; i < 100_000; i++ {
+		// The shift spreads maxVal over every magnitude, not just the top
+		maxVal := 1 + rng.Int63n(int64(math.MaxInt)>>uint(rng.Intn(63))) // [1, MaxInt>>shift]
+		var val int64                                                    // [0, maxVal]
+		if maxVal == math.MaxInt64 {
+			val = rng.Int63() // maxVal+1 would overflow Int63n's bound
+		} else {
+			val = rng.Int63n(maxVal + 1)
+		}
+		got := percentOf(int(val), int(maxVal))
+		exact := math.Floor(float64(val) / float64(maxVal) * 100)
+		if got < 0 || got > 100 || math.Abs(float64(got)-exact) > 1 {
+			t.Fatalf("percentOf(%d, %d) = %d, exact about %v", val, maxVal, got, exact)
+		}
+		if val <= math.MaxInt64/100 && int64(got) != val*100/maxVal {
+			t.Fatalf("percentOf(%d, %d) = %d, want exactly %d", val, maxVal, got, val*100/maxVal)
+		}
 	}
 }

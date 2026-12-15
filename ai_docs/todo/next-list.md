@@ -36,7 +36,7 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   section** (Closed, Non-goals, or one of the three).
 - **Open, Validate and Roadmap stay in ID order.**
 
-**Next ID:** N-029
+**Next ID:** N-031
 
 ## Open
 
@@ -64,11 +64,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   Document `TE` in `CLAUDE.md`. Its "Termination Methods" list (and the
   termination table in `ai_docs/ARCHITECTURE.md`) names only `R`, `T`, `F`.
   The README half is done (`45d68ce`, 2026-09-19).
-- **N-016** · raised `2026-1214-1024-relia-perf-plan-review` · value medium
-  **Implement Phase 4:** components (Pagination, Modal, RadioGroup,
-  ProgressBar, Table, MultiCheckbox, Alert), plus `BenchmarkTableRender`.
-  Includes the Pagination `BaseURL` output change: update the field comment and
-  write the release note when it lands (was N-017).
 - **N-019** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value low
   **`playground/wasm/go.mod`:** drop `// indirect` from
   `github.com/rohanthewiz/serr` (`runner/runner.go` imports it directly;
@@ -105,32 +100,42 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   fine). `TestStagedSourcesAvoidYaegiPitfalls` keeps the construct out of the
   staged sources meanwhile.
 
+- **N-029** · raised `2026-1214-2125-relia-perf-phase4` · value low
+  **`Modal` without a `Title` has no accessible name.** Phase 4 stopped it
+  pointing `aria-labelledby` at a title that is not rendered, which was a
+  dangling reference; a `role="dialog"` still needs a name. Option: an
+  `AriaLabel` field (or default) used when `Title` is empty.
+- **N-030** · raised `2026-1214-2125-relia-perf-phase4` · value medium
+  **Ship the Phase 4 release note with the next tag.** `Pagination.BaseURL`
+  no longer goes through `fmt` (the one deliberate output change in
+  relia-perf). The note is drafted in `relia-perf.md`'s Phase 4 section; tags
+  carry one line, so it belongs in the tag annotation and/or a GitHub release.
+
 ## Validate
 
 Items whose remaining work is purely testing: run, look, hear, measure, or
 write or repair a test. No product change is planned unless the check finds a
 defect.
 
-- **N-018** · raised `2026-1214-1024-relia-perf-plan-review` · value medium
-  **After each remaining relia-perf phase** (N-015, N-016): run `go test` and
-  `go test -race`, the escape-analysis grep (expect no output), before/after
-  benchmarks against the Phase 2 numbers in `relia-perf.md`, and the
-  playground snippet, lesson and `ele.wasm` checks. Allocation pins only run
-  without `-race`. Done for Phases 0–3; only Phase 4 (N-016) remains.
 - **N-020** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value high
   **Put the playground checks in the repo:** a script that stages, runs every
   snippet, runs every tutorial lesson's starter and solution (via
   `tutorial.js`'s `LESSONS`), and loads the built `ele.wasm` in Node. The Node
   harnesses were written from scratch in `2026-1214-1153`, again in
-  `2026-1214-1215`, and a third time in `2026-1214-1434-relia-perf-phase3`, each time left in the
-  session scratchpad. The third version is worth keeping as the model:
+  `2026-1214-1215`, a third time in `2026-1214-1434-relia-perf-phase3`, and a fourth in
+  `2026-1214-2125-relia-perf-phase4`, each time left in the session
+  scratchpad. The third version is worth keeping as the model (the fourth
+  follows it, plus an `extras/` folder of programs whose yaegi output is
+  compared with compiled Go):
   `collect.js` builds the native runner once (`go build -o runner .` in
   `playground/wasm`), evals `tutorial.js`'s `LESSONS`, and runs every snippet
   and lesson starter/solution through it, checking each solution; `wasmcheck.js`
   loads `ele.wasm` via `wasm_exec.js` and an `eleGoReady` callback that defers
   with `setTimeout(…, 0)`, runs the same programs plus extra files through
   `eleGo.run`, and compares `html` and `pretty` to the native runner byte for
-  byte, with random debug ids (`tag-XXXXXXXX`) masked.
+  byte, with random debug ids masked. The ids are `<tagname>-<8 base64url
+  chars>` (`br-mh0LNdJf`), not a literal `tag-` prefix: a mask written for
+  `tag-` misses them.
 - **N-023** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value medium
   **Live playground:** open the deployed site and confirm it runs the snippets
   and the debug report. It failed on every snippet before Phase 0. The Pages
@@ -175,6 +180,16 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-016** · raised `2026-1214-1024-relia-perf-plan-review` · closed
+  2026-12-14, `2026-1214-2125-relia-perf-phase4` — `relia-perf.md` Phase 4: Pagination (literal
+  `BaseURL`, clamped page), Modal, RadioGroup, ProgressBar (no overflow on 32-
+  or 64-bit), Table and MultiCheckbox hot loops (519 → 15 and 169 → 43
+  allocs), Alert; `components/benchmarks_test.go`. `BaseURL` comment updated,
+  release note drafted in the plan (shipping it is N-030).
+- **N-018** · raised `2026-1214-1024-relia-perf-plan-review` · closed
+  2026-12-14, `2026-1214-2125-relia-perf-phase4` — the per-phase checks ran for Phase 4 too
+  (tests with and without `-race`, escape grep, benchmarks, snippets, lessons,
+  `ele.wasm` in Node), so every relia-perf phase has had them.
 - **N-015** · raised `2026-1214-1024-relia-perf-plan-review` · closed
   2026-12-14, `2026-1214-1434-relia-perf-phase3` — `relia-perf.md` Phase 3: `PrettyHTML` rewritten in
   `pretty_html.go` (no panics or hangs, tokenizer-accurate tags, verbatim

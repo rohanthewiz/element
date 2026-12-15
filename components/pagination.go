@@ -1,8 +1,8 @@
 package components
 
 import (
-	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/rohanthewiz/element"
 )
@@ -15,7 +15,7 @@ import (
 type Pagination struct {
 	CurrentPage int    // Current page number (1-based)
 	TotalPages  int    // Total number of pages
-	BaseURL     string // URL pattern with %d placeholder for page number
+	BaseURL     string // Page URL: the first %d is replaced with the page number; the rest is literal (no fmt verbs or %% escaping)
 	ShowFirst   bool   // Show "First" link
 	ShowLast    bool   // Show "Last" link
 	Class       string // Additional CSS classes
@@ -27,6 +27,12 @@ func (p Pagination) Render(b *element.Builder) (x any) {
 		return // Don't render if only one page
 	}
 
+	// An out-of-range page (0, negative, or past the end) would otherwise
+	// show no page numbers and link "Prev" to a page that does not exist.
+	// Clamp it the way ProgressBar and Tabs clamp their values. TotalPages is
+	// at least 2 here, so the range is never empty.
+	cur := min(max(p.CurrentPage, 1), p.TotalPages)
+
 	navClass := "pagination"
 	if p.Class != "" {
 		navClass += " " + p.Class
@@ -36,37 +42,37 @@ func (p Pagination) Render(b *element.Builder) (x any) {
 		b.UlClass("pagination-list").R(
 			// First page link
 			func() (x any) {
-				if p.ShowFirst && p.CurrentPage > 1 {
+				if p.ShowFirst && cur > 1 {
 					b.Li().R(
-						b.AClass("pagination-link", "href", fmt.Sprintf(p.BaseURL, 1)).T("« First"),
+						b.AClass("pagination-link", "href", p.pageURL(1)).T("« First"),
 					)
 				}
 				return
 			}(),
 			// Previous page link
 			func() (x any) {
-				if p.CurrentPage > 1 {
+				if cur > 1 {
 					b.Li().R(
-						b.AClass("pagination-link", "href", fmt.Sprintf(p.BaseURL, p.CurrentPage-1), "rel", "prev").T("‹ Prev"),
+						b.AClass("pagination-link", "href", p.pageURL(cur-1), "rel", "prev").T("‹ Prev"),
 					)
 				}
 				return
 			}(),
 			// Page numbers (show current and neighbors)
 			func() (x any) {
-				start := max(1, p.CurrentPage-2)
-				end := min(p.TotalPages, p.CurrentPage+2)
+				start := max(1, cur-2)
+				end := min(p.TotalPages, cur+2)
 
 				for i := start; i <= end; i++ {
 					liClass := "pagination-item"
-					if i == p.CurrentPage {
+					if i == cur {
 						liClass += " active"
 						b.LiClass(liClass).R(
 							b.SpanClass("pagination-current", "aria-current", "page").T(strconv.Itoa(i)),
 						)
 					} else {
 						b.LiClass(liClass).R(
-							b.AClass("pagination-link", "href", fmt.Sprintf(p.BaseURL, i)).T(strconv.Itoa(i)),
+							b.AClass("pagination-link", "href", p.pageURL(i)).T(strconv.Itoa(i)),
 						)
 					}
 				}
@@ -74,18 +80,18 @@ func (p Pagination) Render(b *element.Builder) (x any) {
 			}(),
 			// Next page link
 			func() (x any) {
-				if p.CurrentPage < p.TotalPages {
+				if cur < p.TotalPages {
 					b.Li().R(
-						b.AClass("pagination-link", "href", fmt.Sprintf(p.BaseURL, p.CurrentPage+1), "rel", "next").T("Next ›"),
+						b.AClass("pagination-link", "href", p.pageURL(cur+1), "rel", "next").T("Next ›"),
 					)
 				}
 				return
 			}(),
 			// Last page link
 			func() (x any) {
-				if p.ShowLast && p.CurrentPage < p.TotalPages {
+				if p.ShowLast && cur < p.TotalPages {
 					b.Li().R(
-						b.AClass("pagination-link", "href", fmt.Sprintf(p.BaseURL, p.TotalPages)).T("Last »"),
+						b.AClass("pagination-link", "href", p.pageURL(p.TotalPages)).T("Last »"),
 					)
 				}
 				return
@@ -93,4 +99,20 @@ func (p Pagination) Render(b *element.Builder) (x any) {
 		),
 	)
 	return
+}
+
+// pageURL returns BaseURL with its first "%d" replaced by page n.
+//
+// It deliberately does not use fmt.Sprintf: BaseURL is a URL, and URLs carry
+// percent-encoding that fmt reads as verbs. With fmt, "/q?s=a%20b&page=%d"
+// became "/q?s=a                  10&page=%!d(MISSING)" ("%20b" is a 20-wide
+// binary verb that swallows the page number), and an empty BaseURL became
+// "%!(EXTRA int=1)". Plain replacement keeps every other byte literal and
+// skips fmt's formatting machinery.
+//
+// Callers who doubled their percent signs for fmt ("a%%20b") now get "%%20"
+// verbatim, and other verbs ("%03d", "%v") are no longer substituted: only
+// "%d" was ever documented.
+func (p Pagination) pageURL(n int) string {
+	return strings.Replace(p.BaseURL, "%d", strconv.Itoa(n), 1)
 }

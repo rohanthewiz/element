@@ -45,8 +45,19 @@ func (m Modal) Render(b *element.Builder) (x any) {
 		b.ButtonClass(triggerClass, "type", "button", "popovertarget", id).T(m.TriggerText)
 	}
 
-	// The popover itself
-	b.DivClass(modalClass, "id", id, "popover", "auto", "role", "dialog", "aria-labelledby", id+"-title").R(
+	// The popover itself. aria-labelledby names the title's id, so it is
+	// only set when there is a title: a reference to a missing id gives the
+	// dialog no accessible name, while looking as though it had one.
+	//
+	// The element opens as soon as it is created, so the attributes are
+	// chosen first. The constant capacity (the most pairs it holds) lets the
+	// slice live on the stack.
+	dialogAttrs := make([]string, 0, 8)
+	dialogAttrs = append(dialogAttrs, "id", id, "popover", "auto", "role", "dialog")
+	if m.Title != "" {
+		dialogAttrs = append(dialogAttrs, "aria-labelledby", id+"-title")
+	}
+	b.DivClass(modalClass, dialogAttrs...).R(
 		b.DivClass("modal-header").R(
 			b.Wrap(func() {
 				if m.Title != "" {

@@ -247,3 +247,83 @@ func TestPagination_AriaCurrentAndRel(t *testing.T) {
 		}
 	}
 }
+
+// BaseURL is literal apart from its first %d. It used to go through
+// fmt.Sprintf, which read percent-encoding as verbs ("%20b" swallowed the
+// page number) and turned an empty BaseURL into "%!(EXTRA int=1)".
+func TestPagination_BaseURLIsLiteral(t *testing.T) {
+	tests := []struct {
+		name    string
+		baseURL string
+		want    []string
+	}{
+		{"percent-encoded", "/q?s=a%20b&page=%d",
+			[]string{`href="/q?s=a%20b&page=1"`, `href="/q?s=a%20b&page=3"`}},
+		{"empty", "", []string{`href=""`}},
+		{"only the first %d", "/p/%d?from=%d", []string{`href="/p/1?from=%d"`, `href="/p/3?from=%d"`}},
+		{"doubled percent is not unescaped", "/q?s=a%%20b&page=%d", []string{`href="/q?s=a%%20b&page=1"`}},
+		{"other verbs are not substituted", "/p/%03d", []string{`href="/p/%03d"`}},
+		{"no placeholder", "/all", []string{`href="/all"`}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := element.NewBuilder()
+			Pagination{CurrentPage: 2, TotalPages: 3, BaseURL: tt.baseURL}.Render(b)
+			got := b.String()
+
+			for _, want := range tt.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("missing %q\ngot: %s", want, got)
+				}
+			}
+			// Any fmt error marker means the URL went through fmt
+			for _, bad := range []string{"%!", "MISSING", "EXTRA"} {
+				if strings.Contains(got, bad) {
+					t.Errorf("fmt error marker %q in output\ngot: %s", bad, got)
+				}
+			}
+		})
+	}
+}
+
+// An out-of-range CurrentPage is clamped to [1, TotalPages]. Unclamped, page
+// 0 showed no current page and page 99 linked "Prev" to page 98 and showed
+// no page numbers at all.
+func TestPagination_ClampsCurrentPage(t *testing.T) {
+	tests := []struct {
+		name    string
+		current int
+		want    []string
+		notWant []string
+	}{
+		{"zero is page 1", 0,
+			[]string{`aria-current="page">1</span>`, `href="/page/2" rel="next"`, `href="/page/3"`, `href="/page/10">Last`},
+			[]string{"‹ Prev", "« First", `href="/page/-`, `href="/page/0"`}},
+		{"negative is page 1", -4,
+			[]string{`aria-current="page">1</span>`, `href="/page/2" rel="next"`},
+			[]string{"‹ Prev", `href="/page/-`}},
+		{"past the end is the last page", 99,
+			[]string{`aria-current="page">10</span>`, `href="/page/9" rel="prev"`, `href="/page/8"`, `href="/page/1">« First`},
+			[]string{"Next ›", "Last »", `href="/page/98"`, `href="/page/11"`}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := element.NewBuilder()
+			Pagination{CurrentPage: tt.current, TotalPages: 10, BaseURL: "/page/%d", ShowFirst: true, ShowLast: true}.Render(b)
+			got := b.String()
+
+			for _, want := range tt.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("missing %q\ngot: %s", want, got)
+				}
+			}
+			for _, bad := range tt.notWant {
+				if strings.Contains(got, bad) {
+					t.Errorf("should not contain %q\ngot: %s", bad, got)
+				}
+			}
+		})
+	}
+}
