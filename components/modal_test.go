@@ -63,3 +63,25 @@ func TestModal_NoTitleOmitsLabelledBy(t *testing.T) {
 		t.Errorf("Modal.Render() missing %q\ngot: %s", want, got)
 	}
 }
+
+// AriaLabel names a dialog that has no title; with a title, the title names
+// it (aria-labelledby) and AriaLabel is not written.
+func TestModal_AriaLabel(t *testing.T) {
+	b := element.NewBuilder()
+	Modal{ID: "m2", Content: "body", AriaLabel: `Say "hi"`}.Render(b)
+	got := b.String()
+	if want := `<div class="modal" id="m2" popover="auto" role="dialog" aria-label="Say &#34;hi&#34;">`; !strings.Contains(got, want) {
+		t.Errorf("Modal with AriaLabel missing %q\ngot: %s", want, got)
+	}
+
+	b = element.NewBuilder()
+	Modal{ID: "m3", Title: "Shown", AriaLabel: "Hidden"}.Render(b)
+	got = b.String()
+	if !strings.Contains(got, `aria-labelledby="m3-title"`) {
+		t.Errorf("Modal with Title should use aria-labelledby, got: %s", got)
+	}
+	// The close button's aria-label="Close" is expected; the dialog's is not.
+	if strings.Contains(got, `aria-label="Hidden"`) {
+		t.Errorf("AriaLabel should be ignored when Title is set, got: %s", got)
+	}
+}

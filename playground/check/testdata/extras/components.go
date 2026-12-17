@@ -39,7 +39,7 @@ func main() {
 		}}.Render(b),
 		components.FormField{Label: "Email", Name: "email", Type: "email", Placeholder: "you@example.com", Value: `a"b`, Required: true, Error: "Bad"}.Render(b),
 		components.Modal{ID: "m1", Title: "Hello", Content: "Modal body", TriggerText: "Open"}.Render(b),
-		components.Modal{ID: "m2", Content: "No title"}.Render(b),
+		components.Modal{ID: "m2", Content: "No title", AriaLabel: "Untitled"}.Render(b),
 		components.MultiCheckbox{ID: "langs", Name: "langs", Label: "Languages", Columns: 2, MaxCount: 2,
 			Options: []components.CheckOption{
 				{Value: "go", Label: "Go", Count: 3, Checked: true},

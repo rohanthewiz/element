@@ -82,11 +82,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   fine). `TestStagedSourcesAvoidYaegiPitfalls` keeps the construct out of the
   staged sources meanwhile.
 
-- **N-029** · raised `2026-1214-2125-relia-perf-phase4` · value low
-  **`Modal` without a `Title` has no accessible name.** Phase 4 stopped it
-  pointing `aria-labelledby` at a title that is not rendered, which was a
-  dangling reference; a `role="dialog"` still needs a name. Option: an
-  `AriaLabel` field (or default) used when `Title` is empty.
 - **N-031** · raised `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` · value low
   **Run `playground/check/check.js` in CI.** The Pages workflow builds and
   deploys without running it. A step after "Build playground" would stop a
@@ -137,6 +132,13 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-029** · raised `2026-1214-2125-relia-perf-phase4` · closed 2026-12-17,
+  `SESSDOC` — new `Modal.AriaLabel`, written as the dialog's `aria-label` when
+  `Title` is empty (ignored with a title, which names it via
+  `aria-labelledby`); no invented default when both are empty.
+  `TestModal_AriaLabel` covers both cases, including quote escaping. The
+  playground extras render it too; `go test -race ./...` and `check.js
+  --no-wasm` pass.
 - **N-032** · raised `SESSDOC` · closed 2026-12-17, `SESSDOC` —
   `escapeHTMLString` uses `!strings.ContainsAny` (S1003); the table test's
   `-0.0` case is written `0.0` with a note that negative zero needs
