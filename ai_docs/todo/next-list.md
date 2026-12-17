@@ -133,13 +133,13 @@ or Validate when it is next.
 Closures before the seed are recorded in the session docs.
 
 - **N-029** · raised `2026-1214-2125-relia-perf-phase4` · closed 2026-12-17,
-  `SESSDOC` — new `Modal.AriaLabel`, written as the dialog's `aria-label` when
+  `2026-1217-1718-n023-n025-n032-n029-live-check-lint-modal` — new `Modal.AriaLabel`, written as the dialog's `aria-label` when
   `Title` is empty (ignored with a title, which names it via
   `aria-labelledby`); no invented default when both are empty.
   `TestModal_AriaLabel` covers both cases, including quote escaping. The
   playground extras render it too; `go test -race ./...` and `check.js
   --no-wasm` pass.
-- **N-032** · raised `SESSDOC` · closed 2026-12-17, `SESSDOC` —
+- **N-032** · raised `2026-1217-1718-n023-n025-n032-n029-live-check-lint-modal` · closed 2026-12-17, `2026-1217-1718-n023-n025-n032-n029-live-check-lint-modal` —
   `escapeHTMLString` uses `!strings.ContainsAny` (S1003); the table test's
   `-0.0` case is written `0.0` with a note that negative zero needs
   `math.Copysign` (SA4026). Both code findings are gone. The "VCS status" error
@@ -148,13 +148,13 @@ Closures before the seed are recorded in the session docs.
   exposes the real error). Reinstall it with go1.26 to clear it. Tests and
   `check.js --no-wasm` pass.
 - **N-025** · raised `2026-1214-1215-relia-perf-phase2` · closed 2026-12-17,
-  `SESSDOC` — quieted in the test rather than the API:
+  `2026-1217-1718-n023-n025-n032-n029-live-check-lint-modal` — quieted in the test rather than the API:
   `TestDebugShowWhileRendering` points `os.Stdout` at the null device via a new
   `silenceStdout(t)` helper (safe: no `t.Parallel` in the package, swap
   precedes the renderer goroutines). Its `-v` output went from ~10,140 lines to
   4; `go test -race ./...` passes.
 - **N-023** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
-  2026-12-17, `SESSDOC` — headless Chrome (playwright-core from a scratch dir)
+  2026-12-17, `2026-1217-1718-n023-n025-n032-n029-live-check-lint-modal` — headless Chrome (playwright-core from a scratch dir)
   on https://rohanthewiz.github.io/element/, deployed `build cd965a3`: every
   examples-menu snippet runs and its OUT pane matches the native runner's
   `pretty` (debug ids masked); `debug_mode` shows the ELEMENT CONCERNS report
