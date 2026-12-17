@@ -5,7 +5,6 @@ import (
 	"github.com/rohanthewiz/element/components"
 )
 
-
 // EMPTY STRUCT for FORM COMPONENT
 // ContactForm is a stateless component - no data fields needed
 // All form structure and attributes are defined in the Render method
