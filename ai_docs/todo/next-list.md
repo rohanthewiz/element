@@ -55,12 +55,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   fine). `TestStagedSourcesAvoidYaegiPitfalls` keeps the construct out of the
   staged sources meanwhile.
 
-- **N-031** · raised `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` · value low
-  **Run `playground/check/check.js` in CI.** The Pages workflow builds and
-  deploys without running it. A step after "Build playground" would stop a
-  broken snippet or lesson from deploying (it rebuilds the wasm unless the
-  script gains a `--no-build` flag).
-
 ## Validate
 
 Items whose remaining work is purely testing: run, look, hear, measure, or
@@ -105,6 +99,14 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-031** · raised
+  `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` · closed
+  2026-12-17, `SESSDOC` — the Pages workflow runs `node
+  playground/check/check.js --no-build` (Node 22 through
+  `actions/setup-node@v4`) after "Build playground" and before the upload, so a
+  failing snippet or lesson stops the deploy. The new `--no-build` flag skips
+  `build.sh` so CI builds once. Verified locally, and by the green workflow run
+  on this commit (see the session doc).
 - **N-008** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
   2026-12-17, `SESSDOC` — new `forms` lesson (11 of 15, after `uikit`):
   `FormField`, `TextAreaField`, `SelectField`, `CheckboxField`, `RadioGroup`,

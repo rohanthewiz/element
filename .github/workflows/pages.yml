@@ -38,6 +38,14 @@ jobs:
           go-version-file: playground/wasm/go.mod
       - name: Build playground
         run: ./playground/build.sh
+      # Every snippet and lesson through the native runner, compiled Go and
+      # the ele.wasm just built (playground/check/check.js). A failure stops
+      # the deploy: a broken lesson never reaches the site.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check playground
+        run: node playground/check/check.js --no-build
       - name: Stage site
         run: |
           mkdir -p _site

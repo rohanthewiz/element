@@ -7,6 +7,8 @@
 //   node playground/check/check.js            # all phases (builds ele.wasm)
 //   node playground/check/check.js --no-wasm  # skip the wasm build and phase
 //   node playground/check/check.js -v         # list every program checked
+//   node playground/check/check.js --no-build # use the ele.wasm and srcfs
+//                                             # already built (CI builds first)
 //
 // Exit status 0 when every check passes, 1 otherwise. Needs Go and Node 18+
 // (Node 22 tested); no npm packages.
@@ -61,6 +63,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const args = new Set(process.argv.slice(2));
 const WANT_WASM = !args.has('--no-wasm');
 const VERBOSE = args.has('-v') || args.has('--verbose');
+const BUILD = !args.has('--no-build');
 
 const PG = path.resolve(__dirname, '..'); // playground/
 const WASM_MOD = path.join(PG, 'wasm');   // the playground's Go module
@@ -72,7 +75,8 @@ const phase = (name) => console.log(`\n== ${name}`);
 
 // ---------------------------------------------------------------- build ----
 phase('build');
-execFileSync('./build.sh', WANT_WASM ? [] : ['stage'], { cwd: PG, stdio: 'inherit' });
+if (BUILD) execFileSync('./build.sh', WANT_WASM ? [] : ['stage'], { cwd: PG, stdio: 'inherit' });
+else console.log('build.sh skipped (--no-build): using the staged srcfs and ele.wasm as they are');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ele-pgcheck-'));
 const runnerBin = path.join(tmp, 'runner');

@@ -71,7 +71,10 @@ for the native runner: `cd playground/wasm && go run . < prog.go`.
 node playground/check/check.js            # build, then every phase below
 node playground/check/check.js --no-wasm  # skip the ele.wasm build and phase
 node playground/check/check.js -v         # name every program checked
+node playground/check/check.js --no-build # reuse the current build (CI)
 ```
+
+The Pages workflow runs it after building, so a failing check stops the deploy.
 
 Runs every snippet, every lesson's starter and solution, and the programs
 in `check/testdata/extras/` (every component, `PrettyHTML` edge cases, escaping):
