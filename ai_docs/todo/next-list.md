@@ -101,14 +101,14 @@ Closures before the seed are recorded in the session docs.
 
 - **N-031** · raised
   `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` · closed
-  2026-12-17, `SESSDOC` — the Pages workflow runs `node
+  2026-12-17, `2026-1217-1733-n008-n031-forms-lesson-ci-checks` — the Pages workflow runs `node
   playground/check/check.js --no-build` (Node 22 through
   `actions/setup-node@v4`) after "Build playground" and before the upload, so a
   failing snippet or lesson stops the deploy. The new `--no-build` flag skips
   `build.sh` so CI builds once. Verified locally, and by the green workflow run
   on this commit (see the session doc).
 - **N-008** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
-  2026-12-17, `SESSDOC` — new `forms` lesson (11 of 15, after `uikit`):
+  2026-12-17, `2026-1217-1733-n008-n031-forms-lesson-ci-checks` — new `forms` lesson (11 of 15, after `uikit`):
   `FormField`, `TextAreaField`, `SelectField`, `CheckboxField`, `RadioGroup`,
   and their shared fields (`Required`, `HelpText`→`aria-describedby`,
   `Error`→`has-error`/`aria-invalid`, `Attrs`, `Selected`), plus a tip that
