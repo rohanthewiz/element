@@ -101,11 +101,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   pointing `aria-labelledby` at a title that is not rendered, which was a
   dangling reference; a `role="dialog"` still needs a name. Option: an
   `AriaLabel` field (or default) used when `Title` is empty.
-- **N-030** · raised `2026-1214-2125-relia-perf-phase4` · value medium
-  **Ship the Phase 4 release note with the next tag.** `Pagination.BaseURL`
-  no longer goes through `fmt` (the one deliberate output change in
-  relia-perf). The note is drafted in `relia-perf.md`'s Phase 4 section; tags
-  carry one line, so it belongs in the tag annotation and/or a GitHub release.
 
 ## Validate
 
@@ -176,6 +171,11 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-030** · raised `2026-1214-2125-relia-perf-phase4` · closed
+  2026-12-17, `2026-1217-1353-relia-perf-complete` — tagged `v0.9.0` (one-line
+  annotation, as before) and published a GitHub release, now Latest, with the
+  full notes: the `Pagination.BaseURL` output change first, then performance,
+  the new `WriteTo`/`Grow`/`Len`, and the reliability fixes from every phase.
 - **N-021** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
   2026-12-17, `2026-1217-1353-relia-perf-complete` — `buildLargePage` now terminates its
   `b.Meta(...)` children with `.R()` (the recommended usage), so

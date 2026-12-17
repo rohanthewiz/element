@@ -45,9 +45,13 @@ manual verification, and a whole-plan closing record:
 - **Playground check (Verification step 5) not repeated.** No staged
   (non-test) source changed since Phase 4 ran it. The only code change is in a
   `_test.go` file, and test files are not staged.
-- **Release (N-030) left open.** Tagging and publishing a GitHub release are
-  outward-facing, so the user was asked first rather than doing it as part of
-  "finish the plan".
+- **Release (N-030): `v0.9.0`, after asking.** Tagging and publishing are
+  outward-facing, so the user was asked first and said yes. It is a minor bump
+  because there is new API (`Builder.WriteTo`/`Grow`/`Len`) and one deliberate
+  output change (`Pagination.BaseURL`). The tag keeps the one-line annotation
+  convention. The GitHub release (now Latest; the previous one was `v0.5.2`)
+  carries the full notes: the plan's drafted Phase 4 note first, then
+  performance, the new API, and the reliability fixes from every phase.
 - **Not raised:** a cosmetic wrap in `DebugShow`'s HTML view (the closing `)`
   after a location's copy icon drops to its own line), and staticcheck's S1003
   hint on `escapeHTMLString` (`strings.IndexAny(...) < 0` →
@@ -90,12 +94,14 @@ manual verification, and a whole-plan closing record:
 - `builder_pool_test.go`
 - `ai_docs/plans/neon/relia-perf.md`
 - `ai_docs/todo/next-list.md`
+- Released: tag `v0.9.0` on `1d50f9f`, GitHub release
+  https://github.com/rohanthewiz/element/releases/tag/v0.9.0
 - Scratch only (not committed): `bench-final-head.txt`,
-  `bench-largepage-after.txt` and the `dbgshow/` module with its screenshots,
+  `bench-largepage-after.txt`, `release-v0.9.0.md` (release notes) and the `dbgshow/` module with its screenshots,
   in the session scratchpad.
 
 ## Next
 
-Closed: N-021. Declined: None. Raised: None.
+Closed: N-021, N-030. Declined: None. Raised: None.
 Deferred: None. Promoted: None. Moved: None.
 Updated: None. Full list: `ai_docs/todo/next-list.md`.

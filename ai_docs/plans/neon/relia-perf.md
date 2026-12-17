@@ -6,7 +6,7 @@ Improve **reliability** (eliminating panics, concurrency races, memory leaks, an
 
 ### Status: Complete (2026-12-17)
 
-All five phases are done (each has a "Done" note below with its own numbers and departures), every target in the baseline table is met, and the Verification Plan, manual items included, has been run on the final code. Shipping the Phase 4 release note with the next tag is tracked as N-030 in `ai_docs/todo/next-list.md`.
+All five phases are done (each has a "Done" note below with its own numbers and departures), every target in the baseline table is met, and the Verification Plan, manual items included, has been run on the final code. The Phase 4 release note shipped with `v0.9.0` (GitHub release, N-030).
 
 **Final results against the original baselines.** The baselines were measured on an Apple M1 Pro, and so were these final numbers (`-count=6`, means), so they compare directly; the per-phase notes used an M3.
 
