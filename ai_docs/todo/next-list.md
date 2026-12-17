@@ -51,7 +51,7 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   Minimal repro written this session (tagged `switch x { case 1, 2: }` is
   fine). `TestStagedSourcesAvoidYaegiPitfalls` keeps the construct out of the
   staged sources meanwhile.
-- **N-033** · raised `SESSDOC` · value medium
+- **N-033** · raised `2026-1217-1754-n009-playground-gofmt` · value medium
   **Run syntax errors get no line mark.** yaegi reports parse errors as
   `_.go:4:13: …`, and `runner.errPosition` only parses a leading `line:col:`,
   so a syntax error from `eleGo.run` has no `line` and the editor band
@@ -104,7 +104,7 @@ or Validate when it is next.
 Closures before the seed are recorded in the session docs.
 
 - **N-009** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
-  2026-12-17, `SESSDOC` — the size cost was small: yaegi already links
+  2026-12-17, `2026-1217-1754-n009-playground-gofmt` — the size cost was small: yaegi already links
   go/scanner, go/parser and go/ast, so `go/format` adds only go/printer +
   go/format, +385 KB raw / +93 KB gzipped (~3%). `runner.Format` →
   `eleGo.fmt` (and the native runner's `-fmt`), run in the worker beside
