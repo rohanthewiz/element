@@ -92,7 +92,23 @@ func (d *debugInfo) ident() debugInfo {
 }
 
 func (d *debugInfo) details() string {
+	if !d.hasWhere() {
+		return "Element " + d.id
+	}
 	return fmt.Sprintf("Element %s in %s (%s)", d.id, d.function, d.location)
+}
+
+// hasWhere reports whether d knows where its element was created.
+//
+// Both fields come from runtime.Caller, which can fail (serr then returns ""),
+// and the playground blanks them on purpose: under the yaegi interpreter the
+// caller's frame is the interpreter's own (interp.runCfg in run.go), the same
+// for every element, so a location there would mislead. The playground's
+// runner rewrites newDebugInfo to leave them empty rather than this package
+// knowing about interpreters. Reports then show the id alone instead of an
+// empty "in  ()".
+func (d *debugInfo) hasWhere() bool {
+	return d.function != "" || d.location != ""
 }
 
 // detailsHtml describes the element for the HTML report.
@@ -105,6 +121,9 @@ func (d *debugInfo) details() string {
 // (jsStringEscaper), then for the attribute, because the browser HTML-decodes
 // an attribute value before it hands the value to JS.
 func (d *debugInfo) detailsHtml() string {
+	if !d.hasWhere() {
+		return `<strong>` + escapeHTMLString(d.name) + `</strong> tag ` + escapeHTMLString(d.id)
+	}
 	jsLoc := escapeHTMLString(jsStringEscaper.Replace(d.location))
 	copyIcon := `<svg class="copy-icon" onclick="copyToClipboard('` + jsLoc + `')" title="Copy location" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`
 	return fmt.Sprintf(`<strong>%s</strong> tag %s<br>%s (<strong>%s</strong> %s)`,
@@ -299,7 +318,10 @@ func DebugShow(opts ...DebugOptions) (out string) {
 
 	for _, key := range keys {
 		el := currentConcerns[key]
-		details := fmt.Sprintf("**%s** tag %s - %s (%s)", el.name, el.id, el.function, el.location)
+		details := fmt.Sprintf("**%s** tag %s", el.name, el.id)
+		if el.hasWhere() {
+			details += fmt.Sprintf(" - %s (%s)", el.function, el.location)
+		}
 
 		var issues string
 		if strings.HasPrefix(key, concernOpenTag) {

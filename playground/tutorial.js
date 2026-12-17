@@ -796,7 +796,7 @@ defer element.DebugClear()
 // ... build ...
 
 fmt.Println(element.DebugShow(element.DebugOptions{TextOnly: true}))`),
-`<p>Concerns are collected per element (with the source function and file:line when compiled natively) and <code>DebugShow</code> prints a report — as HTML by default, or a text table with <code>TextOnly</code>. When the tree is clean it prints <code>No element concerns found.</code></p>
+`<p>Concerns are collected per element (with the source function and file:line when compiled natively; here in the playground, the element id alone, since the interpreter hides the caller) and <code>DebugShow</code> prints a report — as HTML by default, or a text table with <code>TextOnly</code>. When the tree is clean it prints <code>No element concerns found.</code></p>
 <div class="tip">Debug mode adds <code>data-ele-id</code> attributes and stack lookups — development only. The zero-cost path is the default.</div>`,
   ],
   code: `package main

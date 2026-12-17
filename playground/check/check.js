@@ -47,9 +47,10 @@
 //   - the debug report orders rows by id, so with ids masked two rows of the
 //     same tag may swap between runs; programs that call DebugSet are
 //     compared as sorted lines.
-//   - compiled vs interpreted only: the creation location in debug reports
-//     differs by nature (compiled frames name the user's file; under yaegi
-//     the frame is the interpreter's), so it is masked too.
+//   - compiled vs interpreted only: debug reports name each element's
+//     creation function and file:line when compiled, and nothing under the
+//     playground runner (which blanks them: the only frame yaegi can see is
+//     its own), so those parts are stripped from the compiled output.
 'use strict';
 
 const fs = require('fs');
@@ -105,12 +106,17 @@ console.log(`${programs.length} programs: ${examples.length} snippets, ` +
 // ------------------------------------------------------------ normalise ----
 // See the header for why each mask exists.
 const maskIds = (s) => s.replace(/\b([a-z][a-z0-9]*)-[A-Za-z0-9_-]{8}(?![A-Za-z0-9_-])/g, '$1-#');
+// The playground runner blanks creation locations (they would all name the
+// interpreter's frame; see elementCompat in runner.go), so interpreted
+// reports carry the id alone. Compiled reports carry "function (file:line)":
+// strip those parts so the two compare equal.
 const maskLocations = (s) => s
   // markdown report row: "**div** tag div-# - <function> (<location>) |"
-  .replace(/( tag \S+ - ).*? \(.*?\) \|/g, '$1<loc> |')
-  // HTML report cell: "tag div-#<br>func (<strong>loc</strong> <svg … copyToClipboard('loc')…"
-  .replace(/(tag [^<]+<br>)[^<]*\(<strong>[^<]*<\/strong> <svg class="copy-icon" onclick="copyToClipboard\('(?:[^'\\]|\\.)*'\)"/g,
-    '$1<loc> <svg class="copy-icon" onclick="copyToClipboard(\'<loc>\')"');
+  .replace(/( tag \S+) - .*? \(.*?\) \|/g, '$1 |')
+  // details() in the HTML report's Markdown copy: "Element div-# in <function> (<location>)"
+  .replace(/(Element [a-z][a-z0-9]*-#) in [^ |]* \([^)|]*\)/g, '$1')
+  // HTML report cell: "tag div-#<br>func (<strong>loc</strong> <svg class="copy-icon" …</svg>)"
+  .replace(/(tag [^<]+)<br>[^<]*\(<strong>[^<]*<\/strong> <svg class="copy-icon"[\s\S]*?<\/svg>\)/g, '$1');
 const usesDebug = (p) => /DebugSet\s*\(/.test(p.src);
 const norm = (p, s, { locations = false } = {}) => {
   let out = maskIds(s);

@@ -60,12 +60,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   **`TE` does not help attributes.** There is no escaped-attribute affordance;
   callers use `html.EscapeString`. Revisit only if the quote-only escaping
   proves insufficient.
-- **N-024** · raised `2026-1214-1215-relia-perf-phase2` · value low
-  **Debug locations under the playground:** in yaegi every element reports
-  `yaegi/interp.runCfg (interp/run.go:234)`, because `debugCallerFrame` counts
-  compiled frames. The `debug` lesson already says locations are shown "when
-  compiled natively". What remains: find the user's frame under the
-  interpreter, or leave the location out of the report there.
 - **N-027** · raised `2026-1214-1434-relia-perf-phase3` · value low
   **`PrettyHTML` inline whitespace:** whitespace-only text is dropped even
   between inline elements, so `<strong>a</strong> <em>b</em>` pretty-prints as
@@ -132,6 +126,15 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-024** · raised `2026-1214-1215-relia-perf-phase2` · closed 2026-12-17,
+  `SESSDOC` — location left out under the interpreter (finding the user's frame
+  would need yaegi internals it does not expose): `elementCompat` in
+  `runner.go` now blanks `newDebugInfo`'s function/location, and the library's
+  `details`/`detailsHtml`/Markdown row show the id alone when both are empty
+  (new `hasWhere`, `TestDebugDetailsWithoutLocation`). The `debug` lesson says
+  so. `check.js` strips compiled locations before comparing, and a new
+  `testdata/extras/debug.go` covers the HTML report. Full `check.js` (with
+  wasm) and `go test -race ./...` pass.
 - **N-029** · raised `2026-1214-2125-relia-perf-phase4` · closed 2026-12-17,
   `2026-1217-1718-n023-n025-n032-n029-live-check-lint-modal` — new `Modal.AriaLabel`, written as the dialog's `aria-label` when
   `Title` is empty (ignored with a title, which names it via

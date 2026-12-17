@@ -101,7 +101,8 @@ func buildGopathFS() (fstest.MapFS, error) {
 
 // elementCompat rewrites element sources for interpretation. yaegi cannot
 // process //go:embed directives or the Go 1.21 `clear` builtin, both used
-// only in element_debug.go. Each rewrite must apply — a silent no-op would
+// only in element_debug.go, and debug creation locations are meaningless
+// under it (see the rewrite below). Each rewrite must apply — a silent no-op would
 // surface later as a confusing interpreter error, so unmatched patterns fail
 // the build of the virtual filesystem instead.
 func elementCompat(name string, data []byte) ([]byte, error) {
@@ -141,6 +142,22 @@ func elementCompat(name string, data []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
+	// Creation locations: newDebugInfo asks runtime.Caller for the frame
+	// debugCallerFrame levels up, which in compiled code is the user's call
+	// (b.Div(...)). Interpreted code has no runtime frames of its own, so
+	// under yaegi that frame is always the interpreter's (interp.runCfg,
+	// interp/run.go:234), the same for every element. Blank both fields
+	// instead, and the report shows the element id without a location
+	// (debugInfo.hasWhere). Finding the user's line would need yaegi's
+	// internal frame data, which it does not expose to interpreted code.
+	// The serr import stays used through a blank-identifier reference.
+	if err := replace(
+		"\t\tfunction: serr.FunctionName(debugCallerFrame),\n\t\tlocation: serr.FunctionLoc(debugCallerFrame),",
+		"\t\tfunction: \"\", // blanked by the playground runner (elementCompat)\n\t\tlocation: \"\",",
+		"newDebugInfo's serr.FunctionName/FunctionLoc calls"); err != nil {
+		return nil, err
+	}
+	s += "\nvar _ = serr.FunctionName // keeps the import used after elementCompat\n"
 	if err := replace("\tclear(con.cmap)",
 		"\tfor k := range con.cmap {\n\t\tdelete(con.cmap, k)\n\t}",
 		"clear(con.cmap)"); err != nil {

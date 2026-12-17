@@ -416,3 +416,24 @@ func TestMarkdownCell(t *testing.T) {
 		}
 	}
 }
+
+// An element whose creation site is unknown (runtime.Caller failed, or the
+// playground runner blanked it) is described by its id alone: no empty
+// "in  ()" and no copy-location icon with nothing to copy.
+func TestDebugDetailsWithoutLocation(t *testing.T) {
+	d := &debugInfo{name: "br", id: "br-abcdefgh"}
+	if got, want := d.details(), "Element br-abcdefgh"; got != want {
+		t.Errorf("details() = %q, want %q", got, want)
+	}
+	if got, want := d.detailsHtml(), "<strong>br</strong> tag br-abcdefgh"; got != want {
+		t.Errorf("detailsHtml() = %q, want %q", got, want)
+	}
+
+	d.function, d.location = "main.main", "app/main.go:12"
+	if got, want := d.details(), "Element br-abcdefgh in main.main (app/main.go:12)"; got != want {
+		t.Errorf("details() with location = %q, want %q", got, want)
+	}
+	if !strings.Contains(d.detailsHtml(), "copyToClipboard('app/main.go:12')") {
+		t.Errorf("detailsHtml() with location lacks the copy icon: %s", d.detailsHtml())
+	}
+}
