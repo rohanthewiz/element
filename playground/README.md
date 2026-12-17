@@ -42,6 +42,19 @@ generics, components package, debug mode and all.
 - `serve/` — tiny static file server for local development.
 - `check/` — the verification harness (see *Checks* below); not deployed.
 
+## Links
+
+The URL hash picks where the page starts:
+
+- `#tut/<lesson id>` opens that tutorial lesson (ids are in `tutorial.js`;
+  the hash follows the lesson as the reader moves on). `#tutorial` opens the
+  tutorial at the last lesson viewed.
+- `#z=<data>` opens the playground with a shared program. The **share**
+  button writes it and copies the link: the UTF-8 source, deflate-raw
+  compressed (`CompressionStream`), base64url. `#src=<data>` is the same
+  uncompressed. A program opened from a link is not saved over the reader's
+  own playground draft until they edit it, and editing drops the hash.
+
 ## Build & run locally
 
 ```sh

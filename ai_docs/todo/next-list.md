@@ -44,12 +44,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   Playground: editor gutter markers from the runner's `{line, col}` error
   position. The position is already returned (`main_js.go` sets `line`/`col`);
   nothing in `index.html` marks it yet.
-- **N-006** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · value low
-  Playground: shareable URLs (program source in the URL hash). No hash
-  handling exists today. Would share a hash router with N-007.
-- **N-007** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · value low
-  Tutorial: lesson deep-links (`#tut/<id>`). Lessons already have stable `id`s
-  in `tutorial.js`.
 - **N-008** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · value low
   Tutorial: a forms lesson (`FormField`, `SelectField`, …). Today the `uikit`
   lesson only names the form controls in a bullet.
@@ -118,6 +112,23 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-006** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
+  2026-12-17, `SESSDOC` — a **share** button writes `#z=<deflate-raw +
+  base64url source>` (`#src=` uncompressed fallback) and copies the link.
+  Opening one loads the program without overwriting the reader's saved draft
+  until they edit, and editing drops the hash. Headless checks: round trip with
+  Unicode, clipboard, draft preserved, corrupt link shows an error, `#src=`
+  link runs, no page errors. Header checked in dark/1200px and light/480px
+  screenshots. Shares the router with N-007; both are documented in
+  `playground/README.md` (Links).
+- **N-007** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
+  2026-12-17, `SESSDOC` — `#tut/<id>` opens the tutorial at that lesson, and
+  the hash follows the lesson as the reader moves (`replaceState`, no history
+  spam). `tutorial.js`'s `init` takes `{lessonId, onOpen}` and returns
+  `openId`/`current`; routing stays in `index.html`. Headless Chrome against a
+  local serve checked a deep link, next-lesson hash updates, a typed
+  `hashchange`, the tab-click hashes, and an unknown id leaving the lesson as
+  it was.
 - **N-027** · raised `2026-1214-1434-relia-perf-phase3` · closed 2026-12-17,
   `2026-1217-1725-n024-n027-debug-locations-pretty-inline` — two layout rules in `pretty_html.go`: whitespace-only text
   between inline content and an inline tag is kept as one space

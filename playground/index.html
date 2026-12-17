@@ -78,6 +78,11 @@
     background: var(--bg); color: var(--fg); border: 1px solid var(--edge);
     border-radius: 5px; padding: .25rem .4rem; font-size: .85rem;
   }
+  header button#share {
+    background: var(--bg); color: var(--fg); border: 1px solid var(--edge);
+    border-radius: 5px; padding: .25rem .6rem; font: inherit; font-size: .85rem; cursor: pointer;
+  }
+  header button#share:hover { border-color: var(--accent); color: var(--accent); }
   header .spacer { flex: 1; }
   header a { color: var(--accent); text-decoration: none; font-size: .85rem; }
   nav.tabs { display: inline-flex; gap: .1rem; background: var(--bg); border: 1px solid var(--edge); border-radius: 7px; padding: .14rem; }
@@ -259,6 +264,7 @@
     <select id="example"><option value="">— pick —</option></select>
   </label>
   <label class="playctl"><input type="checkbox" id="pretty" checked> pretty</label>
+  <button class="playctl" id="share" title="Copy a link that opens this program">share</button>
   <label><input type="checkbox" id="hl" checked> highlight</label>
   <span class="spacer"></span>
   <span class="meta" id="version"></span>
@@ -413,16 +419,115 @@ func main() {
     $('tab-tutorial').classList.toggle('on', name === 'tutorial');
     try { localStorage.setItem('go-ele-tab', name); } catch (_) {}
   }
-  $('tab-play').addEventListener('click', () => switchTab('play'));
-  $('tab-tutorial').addEventListener('click', () => switchTab('tutorial'));
+  $('tab-play').addEventListener('click', () => {
+    switchTab('play');
+    if (!programHash()) setHash(''); // keep a shared program's link while it is shown
+  });
+  $('tab-tutorial').addEventListener('click', () => {
+    switchTab('tutorial');
+    setHash(tutorial ? 'tut/' + tutorial.current() : 'tutorial');
+  });
   window.playHooks = {
     openInPlayground(code) {
       src.value = code;
       repaintSrc();
       switchTab('play');
+      leaveLink();
       run();
     },
   };
+
+  // --- URL hash routes ---------------------------------------------------------
+  //   #tutorial          the tutorial, at the lesson last viewed
+  //   #tut/<lesson id>   the tutorial at that lesson (ids from tutorial.js)
+  //   #z=<data>          the playground with a shared program: UTF-8 source,
+  //                      deflate-raw compressed, base64url without padding
+  //   #src=<data>        the same uncompressed, written by browsers that lack
+  //                      CompressionStream (every current one has it)
+  // A route only says where to start; the hash then follows the page through
+  // history.replaceState (no history entries, and no hashchange event, so
+  // the page's own updates are never re-routed): opening a lesson writes
+  // #tut/<id>, the playground tab clears it, and so does editing a shared
+  // program, whose link would no longer match.
+  function setHash(h) {
+    const url = location.pathname + location.search + (h ? '#' + h : '');
+    if (url !== location.pathname + location.search + location.hash) history.replaceState(null, '', url);
+  }
+  const programHash = () => /^#(z|src)=/.test(location.hash);
+
+  // A program opened from a link is not saved over the reader's own
+  // playground draft (localStorage 'go-ele-src') until they edit it: looking
+  // at someone's link must not cost them their work.
+  let fromLink = false;
+  function leaveLink() {
+    fromLink = false;
+    if (programHash()) setHash('');
+  }
+
+  const b64url = {
+    encode(bytes) {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    },
+    decode(s) {
+      const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+      return Uint8Array.from(bin, c => c.charCodeAt(0));
+    },
+  };
+  // Streams through a CompressionStream/DecompressionStream; Response does
+  // the collecting.
+  const pipe = (bytes, stream) => new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer();
+
+  async function encodeProgram(text) {
+    const raw = new TextEncoder().encode(text);
+    if (typeof CompressionStream === 'undefined') return 'src=' + b64url.encode(raw);
+    return 'z=' + b64url.encode(new Uint8Array(await pipe(raw, new CompressionStream('deflate-raw'))));
+  }
+  async function decodeProgram(hash) {
+    const m = /^#(z|src)=([A-Za-z0-9_-]*)$/.exec(hash);
+    if (!m) throw new Error('malformed program link');
+    let bytes = b64url.decode(m[2]);
+    if (m[1] === 'z') bytes = new Uint8Array(await pipe(bytes, new DecompressionStream('deflate-raw')));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  }
+
+  let pendingLesson = null; // a #tut/<id> that arrived before the tutorial was built
+  function route(hash) {
+    const lesson = /^#tut\/([\w-]+)$/.exec(hash);
+    if (lesson) {
+      switchTab('tutorial');
+      if (tutorial) tutorial.openId(lesson[1]);
+      else pendingLesson = lesson[1];
+    } else if (hash === '#tutorial') {
+      switchTab('tutorial');
+    } else if (programHash()) {
+      switchTab('play');
+      decodeProgram(hash).then(text => {
+        src.value = text;
+        repaintSrc();
+        fromLink = true;
+        run(); // a no-op until the interpreter is up; boot runs it then
+      }, () => {
+        errBox.textContent = 'This link does not hold a readable program (it may have been cut short).';
+        errBox.style.display = 'block';
+      });
+    }
+  }
+  window.addEventListener('hashchange', () => route(location.hash)); // typed or pasted URLs
+
+  $('share').addEventListener('click', async () => {
+    const h = await encodeProgram(src.value);
+    setHash(h);
+    const stat = $('srcstat');
+    try {
+      await navigator.clipboard.writeText(location.href);
+      stat.textContent = 'link copied';
+    } catch (_) {
+      stat.textContent = 'link is in the address bar';
+    }
+    stat.className = 'stat ok';
+  });
 
   // --- run loop (debounced; async via the worker-backed runner) ---------------
   // Interpreting a program takes tens of ms, so the debounce is a touch longer
@@ -431,8 +536,9 @@ func main() {
   function schedule() { clearTimeout(timer); timer = setTimeout(run, 300); }
   function run() {
     if (!ready) return;
-    try { localStorage.setItem('go-ele-src', src.value); } catch (_) {}
+    if (!fromLink) { try { localStorage.setItem('go-ele-src', src.value); } catch (_) {} }
     $('srcstat').textContent = src.value.length + ' chars';
+    $('srcstat').className = 'stat';
     const seq = ++runSeq;
     eleRun.run(src.value).then(r => {
       if (seq !== runSeq) return; // superseded by a newer run
@@ -457,7 +563,7 @@ func main() {
   }
 
   // --- wiring ----------------------------------------------------------------
-  src.addEventListener('input', schedule);
+  src.addEventListener('input', () => { leaveLink(); schedule(); });
   prettyBox.addEventListener('change', () => {
     try { localStorage.setItem('go-ele-pretty', prettyOn() ? '1' : '0'); } catch (_) {}
     renderOut();
@@ -479,6 +585,7 @@ func main() {
     src.value = value.slice(0, s) + '\t' + value.slice(t);
     src.selectionStart = src.selectionEnd = s + 1;
     repaintSrc();
+    leaveLink();
     schedule();
   });
 
@@ -523,6 +630,7 @@ func main() {
     if (!ex) return;
     src.value = ex.source;
     repaintSrc();
+    leaveLink();
     run();
   });
 
@@ -542,7 +650,13 @@ func main() {
     el.style.opacity = '0';
     setTimeout(() => el.remove(), 220);
     run();
-    tutorial = eleTutorial.init();
+    tutorial = eleTutorial.init({
+      lessonId: pendingLesson,
+      // Only while the tutorial is showing: building it opens a lesson too,
+      // and that must not replace a playground link.
+      onOpen: id => { if (document.body.dataset.tab === 'tutorial') setHash('tut/' + id); },
+    });
+    pendingLesson = null;
   });
 
   let saved = null;
@@ -551,11 +665,12 @@ func main() {
   repaintSrc();
   setView(view);
 
-  // Restore the last-open tab; #tutorial in the URL forces the tutorial.
+  // Restore the last-open tab; a route in the URL (see "URL hash routes")
+  // overrides it.
   let tab = 'play';
   try { tab = localStorage.getItem('go-ele-tab') || 'play'; } catch (_) {}
-  if (location.hash === '#tutorial') tab = 'tutorial';
   switchTab(tab);
+  route(location.hash);
 })();
 </script>
 </body>

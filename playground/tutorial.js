@@ -1100,7 +1100,15 @@ func main() {
 // ---------------------------------------------------------------------------
 // Tutorial UI
 // ---------------------------------------------------------------------------
-function init() {
+// init builds the tutorial UI. opts (all optional):
+//   lessonId  open this lesson (a LESSONS id) instead of the last one viewed;
+//             an unknown id is ignored. The page passes it from a
+//             #tut/<id> deep link.
+//   onOpen    called with the lesson id whenever a lesson opens, so the
+//             page can keep the URL hash in step. The tutorial does not
+//             touch the URL itself: routing belongs to the page.
+function init(opts) {
+  opts = opts || {};
   const $ = id => document.getElementById(id);
   const doc = $('tut-doc'), navEl = $('tut-navlist');
   const ta = $('tsrc'), hlCode = $('tsrcHl');
@@ -1119,6 +1127,8 @@ function init() {
   catch (_) { done = new Set(); }
   let cur = Math.min(LESSONS.length - 1,
     Math.max(0, parseInt(store.read('go-ele-tut-cur', '0'), 10) || 0));
+  const indexOf = id => LESSONS.findIndex(l => l.id === id);
+  if (opts.lessonId && indexOf(opts.lessonId) >= 0) cur = indexOf(opts.lessonId);
   let lastRaw = '', lastShown = '';
 
   const hlOn = () => !document.body.classList.contains('nohl');
@@ -1178,6 +1188,7 @@ function init() {
     renderNav();
     repaint();
     run();
+    if (opts.onOpen) opts.onOpen(l.id);
   }
 
   function renderOut() {
@@ -1268,7 +1279,19 @@ function init() {
 
   setView(view);
   open(cur);
-  return { run, repaint: () => { repaint(); renderOut(); } };
+  return {
+    run,
+    repaint: () => { repaint(); renderOut(); },
+    // openId opens the lesson with this id; false (and no change) if there
+    // is none, so a stale deep link leaves the reader where they were.
+    openId(id) {
+      const i = indexOf(id);
+      if (i < 0) return false;
+      if (i !== cur) open(i);
+      return true;
+    },
+    current: () => LESSONS[cur].id,
+  };
 }
 
 const api = { LESSONS, init };
