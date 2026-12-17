@@ -103,12 +103,6 @@ Items whose remaining work is purely testing: run, look, hear, measure, or
 write or repair a test. No product change is planned unless the check finds a
 defect.
 
-- **N-023** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value medium
-  **Live playground:** open the deployed site and confirm it runs the snippets
-  and the debug report. It failed on every snippet before Phase 0. The Pages
-  workflow is green for `e0650d6`, `003ebd6` and `03fac1c` (checked
-  2026-12-14); only the in-browser check remains.
-
 ## Roadmap
 
 Wanted, but deferred: not the next thing to pick up. Promote an item to Open
@@ -147,6 +141,12 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-023** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
+  2026-12-17, `SESSDOC` — headless Chrome (playwright-core from a scratch dir)
+  on https://rohanthewiz.github.io/element/, deployed `build cd965a3`: every
+  examples-menu snippet runs and its OUT pane matches the native runner's
+  `pretty` (debug ids masked); `debug_mode` shows the ELEMENT CONCERNS report
+  (2 rows); no page errors or console errors.
 - **N-020** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
   2026-12-17, `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` — `playground/check/check.js` (no npm deps): runs
   `build.sh`, builds the native runner, then runs every snippet, lesson
