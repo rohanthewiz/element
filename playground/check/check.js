@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+// Playground verification harness: runs every program the playground ships
+// (examples-menu snippets, each tutorial lesson's starter and solution, and
+// the extra programs in ./extras) through every way the playground can run
+// them, and checks the results agree.
+//
+//   node playground/check/check.js            # all phases (builds ele.wasm)
+//   node playground/check/check.js --no-wasm  # skip the wasm build and phase
+//   node playground/check/check.js -v         # list every program checked
+//
+// Exit status 0 when every check passes, 1 otherwise. Needs Go and Node 18+
+// (Node 22 tested); no npm packages.
+//
+// Phases
+//
+//   build     playground/build.sh (full, or `stage` with --no-wasm), then the
+//             native runner: `go build` of playground/wasm into a temp dir.
+//             The runner is the same yaegi interpreter as ele.wasm, as a CLI
+//             that prints eleGo.run's JSON.
+//
+//   native    every program through the native runner.
+//               snippet / extra       must run without error
+//               lesson starter        must run, and must NOT pass the
+//                                     lesson's check (else the task is moot)
+//               lesson solution       must run AND pass the check
+//             Checks get (html, flat) exactly as tutorial.js's page code
+//             builds them: flat = html with whitespace runs collapsed.
+//
+//   compiled  every program compiled with the Go toolchain against the same
+//             element checkout, and its stdout compared with the
+//             interpreter's html. This is what catches interpreter bugs
+//             (a yaegi mis-evaluation yields different HTML, not an error).
+//             Programs are written under playground/wasm/.check/ so that
+//             module's `replace ../..` resolves element; the dot prefix keeps
+//             them out of `./...`, and the folder is removed afterwards.
+//
+//   wasm      ele.wasm loaded in Node through Go's wasm_exec.js; each program
+//             run through eleGo.run and its html AND pretty compared with the
+//             native runner's, byte for byte. Same interpreter, different
+//             GOOS/GOARCH: this catches js/wasm-only breakage (syscall/js
+//             plumbing, the symbols tables, 32-bit int differences).
+//
+// Normalisation before comparing (debug mode is the only nondeterminism):
+//   - debug ids are `<tag>-<8 base64url chars>` (`br-mh0LNdJf`, from
+//     genRandomId(6)), random per run. They are replaced with `<tag>-#` .
+//     A mask written for a literal `tag-` prefix would miss them.
+//   - the debug report orders rows by id, so with ids masked two rows of the
+//     same tag may swap between runs; programs that call DebugSet are
+//     compared as sorted lines.
+//   - compiled vs interpreted only: the creation location in debug reports
+//     differs by nature (compiled frames name the user's file; under yaegi
+//     the frame is the interpreter's), so it is masked too.
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const args = new Set(process.argv.slice(2));
+const WANT_WASM = !args.has('--no-wasm');
+const VERBOSE = args.has('-v') || args.has('--verbose');
+
+const PG = path.resolve(__dirname, '..'); // playground/
+const WASM_MOD = path.join(PG, 'wasm');   // the playground's Go module
+
+let failures = 0;
+const fail = (what, msg) => { failures++; console.log(`FAIL ${what}: ${msg}`); };
+const ok = (what) => { if (VERBOSE) console.log(`ok   ${what}`); };
+const phase = (name) => console.log(`\n== ${name}`);
+
+// ---------------------------------------------------------------- build ----
+phase('build');
+execFileSync('./build.sh', WANT_WASM ? [] : ['stage'], { cwd: PG, stdio: 'inherit' });
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ele-pgcheck-'));
+const runnerBin = path.join(tmp, 'runner');
+execFileSync('go', ['build', '-o', runnerBin, '.'], { cwd: WASM_MOD, stdio: 'inherit' });
+
+// ------------------------------------------------------------- programs ----
+// Each program: { key, src, kind, lesson? }. kind drives the native
+// expectations above; key names it in output and as its build directory.
+const programs = [];
+
+const examples = JSON.parse(execFileSync(runnerBin, ['-examples'], { encoding: 'utf8' }));
+for (const ex of examples) programs.push({ key: `snippet-${ex.name}`, src: ex.source, kind: 'snippet' });
+
+const { LESSONS } = require(path.join(PG, 'tutorial.js'));
+for (const l of LESSONS) {
+  if (!l.code) continue; // a prose-only lesson (e.g. "next") has nothing to run
+  programs.push({ key: `lesson-${l.id}-starter`, src: l.code, kind: 'starter', lesson: l });
+  if (l.solution) programs.push({ key: `lesson-${l.id}-solution`, src: l.solution, kind: 'solution', lesson: l });
+}
+
+const extrasDir = path.join(__dirname, 'extras');
+for (const f of fs.readdirSync(extrasDir).filter((f) => f.endsWith('.go')).sort()) {
+  programs.push({ key: `extra-${path.basename(f, '.go')}`, src: fs.readFileSync(path.join(extrasDir, f), 'utf8'), kind: 'extra' });
+}
+console.log(`${programs.length} programs: ${examples.length} snippets, ` +
+  `${programs.filter((p) => p.lesson).length} lesson starters/solutions, ` +
+  `${programs.filter((p) => p.kind === 'extra').length} extras`);
+
+// ------------------------------------------------------------ normalise ----
+// See the header for why each mask exists.
+const maskIds = (s) => s.replace(/\b([a-z][a-z0-9]*)-[A-Za-z0-9_-]{8}(?![A-Za-z0-9_-])/g, '$1-#');
+const maskLocations = (s) => s
+  // markdown report row: "**div** tag div-# - <function> (<location>) |"
+  .replace(/( tag \S+ - ).*? \(.*?\) \|/g, '$1<loc> |')
+  // HTML report cell: "tag div-#<br>func (<strong>loc</strong> <svg … copyToClipboard('loc')…"
+  .replace(/(tag [^<]+<br>)[^<]*\(<strong>[^<]*<\/strong> <svg class="copy-icon" onclick="copyToClipboard\('(?:[^'\\]|\\.)*'\)"/g,
+    '$1<loc> <svg class="copy-icon" onclick="copyToClipboard(\'<loc>\')"');
+const usesDebug = (p) => /DebugSet\s*\(/.test(p.src);
+const norm = (p, s, { locations = false } = {}) => {
+  let out = maskIds(s);
+  if (locations) out = maskLocations(out);
+  if (usesDebug(p)) out = out.split('\n').sort().join('\n');
+  return out;
+};
+
+// Shows where two strings first differ, with a little context.
+const firstDiff = (a, b) => {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  const ctx = (s) => JSON.stringify(s.slice(Math.max(0, i - 60), i + 60));
+  return `first difference at byte ${i}\n       want ${ctx(a)}\n       got  ${ctx(b)}`;
+};
+
+// --------------------------------------------------------------- native ----
+phase('native (yaegi, native runner)');
+const native = new Map(); // key -> runner result
+for (const p of programs) {
+  const r = spawnSync(runnerBin, [], { input: p.src, encoding: 'utf8' });
+  let res;
+  try { res = JSON.parse(r.stdout); } catch { fail(p.key, `runner printed no JSON (exit ${r.status}): ${r.stderr}`); continue; }
+  native.set(p.key, res);
+  if (res.error) { fail(p.key, `${res.error}${res.line ? ` (line ${res.line}:${res.col})` : ''}`); continue; }
+  if (p.lesson && p.lesson.check) {
+    const passed = !!p.lesson.check(res.html, res.html.replace(/\s+/g, ' '));
+    if (p.kind === 'starter' && passed) { fail(p.key, 'starter already passes the lesson check'); continue; }
+    if (p.kind === 'solution' && !passed) { fail(p.key, 'solution does not pass the lesson check'); continue; }
+  }
+  ok(p.key);
+}
+
+// ------------------------------------------------------------- compiled ----
+phase('compiled (go build vs yaegi)');
+const buildRoot = path.join(WASM_MOD, '.check');
+fs.rmSync(buildRoot, { recursive: true, force: true });
+try {
+  const compiled = programs.filter((p) => native.get(p.key) && !native.get(p.key).error);
+  for (const p of compiled) {
+    fs.mkdirSync(path.join(buildRoot, p.key), { recursive: true });
+    fs.writeFileSync(path.join(buildRoot, p.key, 'main.go'), p.src);
+  }
+  const binDir = path.join(tmp, 'bin') + path.sep;
+  fs.mkdirSync(binDir);
+  // One `go build` for all of them: a directory -o writes one binary per
+  // main package, and the shared compile of element happens once.
+  const b = spawnSync('go', ['build', '-o', binDir, ...compiled.map((p) => './.check/' + p.key)],
+    { cwd: WASM_MOD, encoding: 'utf8' });
+  if (b.status !== 0) {
+    fail('go build', b.stderr.trim());
+  } else {
+    for (const p of compiled) {
+      const r = spawnSync(path.join(binDir, p.key), [], { encoding: 'utf8', timeout: 10000 });
+      if (r.status !== 0) { fail(p.key, `compiled program exited ${r.status}: ${r.stderr}`); continue; }
+      const want = norm(p, r.stdout, { locations: true });
+      const got = norm(p, native.get(p.key).html, { locations: true });
+      if (want !== got) { fail(p.key, `interpreted output differs from compiled (want = compiled)\n       ${firstDiff(want, got)}`); continue; }
+      ok(p.key);
+    }
+  }
+} finally {
+  fs.rmSync(buildRoot, { recursive: true, force: true });
+}
+
+// ----------------------------------------------------------------- wasm ----
+async function wasmPhase() {
+  phase('wasm (ele.wasm in Node vs native runner)');
+  // wasm_exec.js defines globalThis.Go; it is a script, not a module.
+  require(path.join(PG, 'wasm_exec.js'));
+  const go = new globalThis.Go();
+  // main_js.go calls eleGoReady synchronously from Go's main, before
+  // `select {}` parks it. Calling back into Go from inside that callback
+  // would re-enter the runtime mid-call, so resolve on the next tick.
+  const ready = new Promise((resolve) => { globalThis.eleGoReady = () => setTimeout(resolve, 0); });
+  const { instance } = await WebAssembly.instantiate(fs.readFileSync(path.join(PG, 'ele.wasm')), go.importObject);
+  go.run(instance); // never resolves: main blocks forever on purpose
+  await ready;
+  console.log(`eleGo.version = ${globalThis.eleGo.version}`);
+
+  for (const p of programs) {
+    const want = native.get(p.key);
+    if (!want || want.error) continue; // already reported by the native phase
+    const got = globalThis.eleGo.run(p.src);
+    if (got.error) { fail(p.key, `wasm: ${got.error}`); continue; }
+    let bad = false;
+    for (const field of ['html', 'pretty']) {
+      const a = norm(p, want[field]);
+      const b = norm(p, got[field]);
+      if (a !== b) { bad = true; fail(p.key, `wasm ${field} differs from native (want = native)\n       ${firstDiff(a, b)}`); }
+    }
+    if (!bad) ok(p.key);
+  }
+}
+
+(async () => {
+  try {
+    if (WANT_WASM) await wasmPhase();
+    else console.log('\n== wasm: skipped (--no-wasm)');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
+  // The Go runtime keeps the event loop alive (main never returns): exit.
+  process.exit(failures ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

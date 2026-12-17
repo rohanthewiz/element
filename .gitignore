@@ -15,3 +15,6 @@ examples/components/components
 examples/form_example/form_example
 examples/interfaces/ex_interfaces
 examples/simple_element_example/simple_element_example
+
+# playground/check/check.js build scratch (removed after each run)
+playground/wasm/.check/

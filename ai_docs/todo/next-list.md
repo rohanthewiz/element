@@ -36,7 +36,7 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   section** (Closed, Non-goals, or one of the three).
 - **Open, Validate and Roadmap stay in ID order.**
 
-**Next ID:** N-031
+**Next ID:** N-032
 
 ## Open
 
@@ -91,6 +91,11 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   pointing `aria-labelledby` at a title that is not rendered, which was a
   dangling reference; a `role="dialog"` still needs a name. Option: an
   `AriaLabel` field (or default) used when `Title` is empty.
+- **N-031** · raised `SESSDOC` · value low
+  **Run `playground/check/check.js` in CI.** The Pages workflow builds and
+  deploys without running it. A step after "Build playground" would stop a
+  broken snippet or lesson from deploying (it rebuilds the wasm unless the
+  script gains a `--no-build` flag).
 
 ## Validate
 
@@ -98,25 +103,6 @@ Items whose remaining work is purely testing: run, look, hear, measure, or
 write or repair a test. No product change is planned unless the check finds a
 defect.
 
-- **N-020** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value high
-  **Put the playground checks in the repo:** a script that stages, runs every
-  snippet, runs every tutorial lesson's starter and solution (via
-  `tutorial.js`'s `LESSONS`), and loads the built `ele.wasm` in Node. The Node
-  harnesses were written from scratch in `2026-1214-1153`, again in
-  `2026-1214-1215`, a third time in `2026-1214-1434-relia-perf-phase3`, and a fourth in
-  `2026-1214-2125-relia-perf-phase4`, each time left in the session
-  scratchpad. The third version is worth keeping as the model (the fourth
-  follows it, plus an `extras/` folder of programs whose yaegi output is
-  compared with compiled Go):
-  `collect.js` builds the native runner once (`go build -o runner .` in
-  `playground/wasm`), evals `tutorial.js`'s `LESSONS`, and runs every snippet
-  and lesson starter/solution through it, checking each solution; `wasmcheck.js`
-  loads `ele.wasm` via `wasm_exec.js` and an `eleGoReady` callback that defers
-  with `setTimeout(…, 0)`, runs the same programs plus extra files through
-  `eleGo.run`, and compares `html` and `pretty` to the native runner byte for
-  byte, with random debug ids masked. The ids are `<tagname>-<8 base64url
-  chars>` (`br-mh0LNdJf`), not a literal `tag-` prefix: a mask written for
-  `tag-` misses them.
 - **N-023** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value medium
   **Live playground:** open the deployed site and confirm it runs the snippets
   and the debug report. It failed on every snippet before Phase 0. The Pages
@@ -161,6 +147,15 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-020** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
+  2026-12-17, `SESSDOC` — `playground/check/check.js` (no npm deps): runs
+  `build.sh`, builds the native runner, then runs every snippet, lesson
+  starter/solution and `check/extras/*.go` (components, PrettyHTML edge cases,
+  escaping) natively with the lesson checks, compiled with `go build` and
+  compared with yaegi, and through `ele.wasm` in Node compared with native
+  (`html` and `pretty`), with debug ids and report locations masked. Documented
+  in `playground/README.md`. All 38 programs pass; a temporary extra with
+  `switch { case a, b: }` failed the compiled phase as it should.
 - **N-014** · raised `2026-0817-1155-attribute-value-escaping-and-TE` · closed
   2026-12-17, `SESSDOC` — CLAUDE.md's Termination Methods list and Element
   Structure note now name `.TE()` (escaping, plus builder-level `b.TE`);

@@ -40,6 +40,7 @@ generics, components package, debug mode and all.
 - `tutorial.js` — 14 interactive lessons with live checks; lesson data is
   Node-requirable for batch verification.
 - `serve/` — tiny static file server for local development.
+- `check/` — the verification harness (see *Checks* below); not deployed.
 
 ## Build & run locally
 
@@ -50,6 +51,30 @@ go run ./playground/serve      # http://localhost:8080
 
 `./playground/build.sh stage` refreshes only the embedded sources — enough
 for the native runner: `cd playground/wasm && go run . < prog.go`.
+
+## Checks
+
+```sh
+node playground/check/check.js            # build, then every phase below
+node playground/check/check.js --no-wasm  # skip the ele.wasm build and phase
+node playground/check/check.js -v         # name every program checked
+```
+
+Runs every snippet, every lesson's starter and solution, and the programs
+in `check/extras/` (every component, `PrettyHTML` edge cases, escaping):
+
+- **native**: through the native runner. Each one must run; a lesson's
+  starter must *not* pass its check and its solution must.
+- **compiled**: built with the Go toolchain and compared byte for byte with
+  the interpreter's output, which catches yaegi mis-evaluations that
+  produce wrong HTML rather than an error.
+- **wasm**: `ele.wasm` loaded in Node through `wasm_exec.js`, with `html` and
+  `pretty` compared with the native runner's.
+
+Debug ids (`br-mh0LNdJf`) are masked, and so are debug-report locations
+when compiled output is compared with interpreted output. Needs Go and Node 18+,
+and no npm packages. Add a program to `check/extras/` to pin an interpreter
+behaviour.
 
 ## Deploy
 
