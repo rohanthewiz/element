@@ -37,7 +37,7 @@ generics, components package, debug mode and all.
 - `highlight.js` — dependency-free tokenizers (Go, HTML, CSS) + the overlay
   editor. Invariant: highlighted HTML's text content is character-identical
   to the input, so the transparent-textarea overlay stays column-aligned.
-- `tutorial.js` — 14 interactive lessons with live checks; lesson data is
+- `tutorial.js` — 15 interactive lessons with live checks; lesson data is
   Node-requirable for batch verification.
 - `serve/` — tiny static file server for local development.
 - `check/` — the verification harness (see *Checks* below); not deployed.

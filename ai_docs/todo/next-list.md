@@ -40,9 +40,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
 
 ## Open
 
-- **N-008** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · value low
-  Tutorial: a forms lesson (`FormField`, `SelectField`, …). Today the `uikit`
-  lesson only names the form controls in a bullet.
 - **N-009** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · value low
   Playground: gofmt-on-save. yaegi has no formatter, so the wasm would need
   `go/format` compiled in, at a size cost.
@@ -108,6 +105,15 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-008** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
+  2026-12-17, `SESSDOC` — new `forms` lesson (11 of 15, after `uikit`):
+  `FormField`, `TextAreaField`, `SelectField`, `CheckboxField`, `RadioGroup`,
+  and their shared fields (`Required`, `HelpText`→`aria-describedby`,
+  `Error`→`has-error`/`aria-invalid`, `Attrs`, `Selected`), plus a tip that
+  label text is not escaped. Task: add a checked "Remember me" `CheckboxField`.
+  `check.js` passes all three phases for its starter (fails the check) and
+  solution (passes). In headless Chrome `#tut/forms` shows "not yet" for the
+  starter and "task complete" for the solution, with a correct preview.
 - **N-005** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
   2026-12-17, `2026-1217-1729-n007-n006-n005-playground-links-error-mark` — the editor has no gutter, so the marker is a band
   behind the error line with a red left edge (`eleHi.errorMark` in

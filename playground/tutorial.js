@@ -784,6 +784,129 @@ func main() {
 
 // ---------------------------------------------------------------------------
 {
+  id: 'forms',
+  title: 'Forms: fields, selects & checkboxes',
+  nav: 'Forms',
+  prose: [
+`<h2>Forms: fields, selects &amp; checkboxes</h2>
+<p>Each form control is a component that renders the whole field: a wrapper <code>div.form-field</code>, its <code>&lt;label&gt;</code> wired to the input by <code>for</code>/<code>id</code>, the control, and any help or error text.</p>
+<ul>
+<li><code>FormField</code> — an <code>&lt;input&gt;</code>; <code>Type</code> defaults to <code>"text"</code></li>
+<li><code>TextAreaField</code> — a <code>&lt;textarea&gt;</code> with <code>Rows</code></li>
+<li><code>SelectField</code> — a <code>&lt;select&gt;</code> from <code>[]SelectOption</code>; <code>Prompt</code> adds a disabled placeholder option</li>
+<li><code>CheckboxField</code> — one checkbox, label after it</li>
+<li><code>RadioGroup</code> — a <code>&lt;fieldset&gt;</code> of radios with a <code>Legend</code></li>
+</ul>
+<p>They share the same fields, so a form reads like a list of values:</p>`,
+    code(`components.FormField{
+    Label:    "Email",
+    Name:     "email", // id too
+    Type:     "email",
+    Required: true,    // adds " *"
+    HelpText: "We never share it.",
+}`),
+`<p><code>ID</code> overrides the id taken from <code>Name</code>. <code>HelpText</code> is linked to the control by <code>aria-describedby</code>. Set <code>Error</code> to show a validation message: the wrapper gains <code>has-error</code> and the input <code>aria-invalid="true"</code>. <code>Attrs</code> passes extra attribute pairs to the control (<code>"autocomplete", "off"</code>). <code>Selected</code> picks an option by value in <code>SelectField</code> and <code>RadioGroup</code>.</p>
+<div class="tip">Labels, help and error text are written like <code>T()</code>, without escaping: give them your own strings. Attribute values such as <code>Value</code> are quoted safely.</div>`,
+  ],
+  code: `package main
+
+import (
+	"fmt"
+
+	"github.com/rohanthewiz/element"
+	"github.com/rohanthewiz/element/components"
+)
+
+func main() {
+	b := element.NewBuilder()
+
+	b.Form("method", "post", "action", "/signup").R(
+		b.RenderComps(
+			components.FormField{
+				Label:    "Email",
+				Name:     "email",
+				Type:     "email",
+				Required: true,
+				HelpText: "We never share it.",
+			},
+			components.FormField{
+				Label: "Password",
+				Name:  "password",
+				Type:  "password",
+				Error: "At least 12 characters, please.",
+			},
+			components.SelectField{
+				Label:  "Plan",
+				Name:   "plan",
+				Prompt: "Choose a plan",
+				Options: []components.SelectOption{
+					{Value: "free", Label: "Free"},
+					{Value: "pro", Label: "Pro"},
+				},
+				Selected: "pro",
+			},
+		),
+		b.ButtonClass("btn", "type", "submit").T("Sign up"),
+	)
+
+	fmt.Println(b.String())
+}
+`,
+  task: 'Add a "Remember me" CheckboxField named "remember", checked by default.',
+  check: (html, flat) => /<input type="checkbox"[^>]* name="remember"[^>]* checked/.test(flat),
+  solution: `package main
+
+import (
+	"fmt"
+
+	"github.com/rohanthewiz/element"
+	"github.com/rohanthewiz/element/components"
+)
+
+func main() {
+	b := element.NewBuilder()
+
+	b.Form("method", "post", "action", "/signup").R(
+		b.RenderComps(
+			components.FormField{
+				Label:    "Email",
+				Name:     "email",
+				Type:     "email",
+				Required: true,
+				HelpText: "We never share it.",
+			},
+			components.FormField{
+				Label: "Password",
+				Name:  "password",
+				Type:  "password",
+				Error: "At least 12 characters, please.",
+			},
+			components.SelectField{
+				Label:  "Plan",
+				Name:   "plan",
+				Prompt: "Choose a plan",
+				Options: []components.SelectOption{
+					{Value: "free", Label: "Free"},
+					{Value: "pro", Label: "Pro"},
+				},
+				Selected: "pro",
+			},
+			components.CheckboxField{
+				Label:   "Remember me",
+				Name:    "remember",
+				Checked: true,
+			},
+		),
+		b.ButtonClass("btn", "type", "submit").T("Sign up"),
+	)
+
+	fmt.Println(b.String())
+}
+`,
+},
+
+// ---------------------------------------------------------------------------
+{
   id: 'debug',
   title: 'Debug mode',
   nav: 'Debug mode',
