@@ -19,12 +19,18 @@ generics, components package, debug mode and all.
     `element_debug.go` interpretable: `//go:embed` assets become string
     literals, and the Go 1.21 `clear`/`min`/`max` builtins yaegi lacks get
     shims) and interprets one user program per call with a 5s timeout.
-  - `main_js.go` — the browser API: `eleGo.run(src)` →
+  - `runner/format.go` — `runner.Format`: gofmt via `go/format` (the
+    page's **fmt** button and Cmd/Ctrl+S). yaegi already links go/parser
+    and go/ast, so this adds only go/printer + go/format: ~3% of the
+    binary (+93 KB gzipped).
+  - `main_js.go` — the browser API: `eleGo.fmt(src)` → `{src} | {error,
+    line, col}`, and `eleGo.run(src)` →
     `{html, pretty, stderr, ms} | {error, line, col}`, `eleGo.examples()`,
     `eleGo.version`. Stdout is the output; `pretty` is the same output
     re-indented with `element.PrettyHTML` (the page's "pretty" checkbox,
     on by default — previews and lesson checks use the raw `html`).
-  - `main_native.go` — the same runner as a CLI (`go run ./wasm < prog.go`),
+  - `main_native.go` — the same runner as a CLI (`go run ./wasm < prog.go`;
+    `-fmt` prints `eleGo.fmt`'s JSON instead of running),
     used by the verification harness.
   - `snippets/*/main.go` — the examples menu; each is a standalone,
     *compilable* main package, so `go build ./...` in `wasm/` keeps the
@@ -41,6 +47,17 @@ generics, components package, debug mode and all.
   Node-requirable for batch verification.
 - `serve/` — tiny static file server for local development.
 - `check/` — the verification harness (see *Checks* below); not deployed.
+
+## Keys
+
+In either editor (playground or tutorial bench):
+
+- **Cmd/Ctrl+Enter** runs now (edits also run on a short debounce).
+- **Cmd/Ctrl+S** gofmts the visible editor and runs, from anywhere in the
+  page (the browser's Save Page is suppressed). The **fmt** buttons do the
+  same. A format is one undo step, and the caret stays on the same code. A
+  syntax error leaves the text alone and marks the line.
+- **Tab** inserts a tab.
 
 ## Links
 
@@ -84,8 +101,11 @@ in `check/testdata/extras/` (every component, `PrettyHTML` edge cases, escaping)
 - **compiled**: built with the Go toolchain and compared byte for byte with
   the interpreter's output, which catches yaegi mis-evaluations that
   produce wrong HTML rather than an error.
+- **gofmt**: every program must already be gofmt-clean (the native runner's
+  `-fmt` returns it unchanged), so pressing fmt never churns shipped code.
 - **wasm**: `ele.wasm` loaded in Node through `wasm_exec.js`, with `html` and
-  `pretty` compared with the native runner's.
+  `pretty` compared with the native runner's, and `eleGo.fmt` compared with
+  `-fmt` on each program and on a de-indented copy of it.
 
 Debug ids (`br-mh0LNdJf`) are masked, and so are debug-report locations
 when compiled output is compared with interpreted output. Needs Go and Node 18+,

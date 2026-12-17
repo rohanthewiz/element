@@ -9,9 +9,10 @@
  * one — true preemption no in-wasm mechanism can provide.
  *
  * Protocol (see runner.js):
- *   -> {id, src}                              run request
+ *   -> {id, src, op?}                         op 'fmt': eleGo.fmt(src);
+ *                                             otherwise eleGo.run(src)
  *   <- {type:'ready', version, examples}      wasm instantiated, eleGo installed
- *   <- {type:'result', id, r}                 r = eleGo.run(src) result object
+ *   <- {type:'result', id, r}                 r = eleGo.run/fmt result object
  *   <- {type:'fatal', error}                  wasm failed to load
  */
 importScripts('wasm_exec.js');
@@ -42,5 +43,7 @@ load.then(function (r) { go.run(r.instance); })
 self.onmessage = function (e) {
 	// Synchronous run: while this executes, further messages queue in the
 	// worker's event loop (FIFO), so results always arrive in send order.
-	postMessage({ type: 'result', id: e.data.id, r: self.eleGo.run(e.data.src) });
+	var m = e.data;
+	var r = m.op === 'fmt' ? self.eleGo.fmt(m.src) : self.eleGo.run(m.src);
+	postMessage({ type: 'result', id: m.id, r: r });
 };

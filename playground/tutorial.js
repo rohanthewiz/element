@@ -1382,6 +1382,28 @@ function init(opts) {
     ta.dispatchEvent(new Event('input'));
   });
 
+  // format gofmts the bench (the fmt button; the page routes Cmd/Ctrl+S
+  // here while the tutorial tab is showing). Same rules as the playground's:
+  // a result for text that has since changed, or for another lesson, is
+  // dropped; a syntax error is shown and leaves the text alone.
+  function format() {
+    if (!window.eleRun) return;
+    const l = LESSONS[cur], sent = ta.value;
+    eleRun.fmt(sent).then(r => {
+      if (ta.value !== sent || LESSONS[cur] !== l) return;
+      if (r.error !== undefined) {
+        markErr(r.line || 0);
+        errEl.textContent = 'gofmt: ' + (r.line ? 'line ' + r.line + ':' + r.col + ' — ' : '') + r.error;
+        errEl.style.display = 'block';
+        return;
+      }
+      eleHi.replaceText(ta, r.src); // its input event saves the draft
+      clearTimeout(timer);
+      run();
+    });
+  }
+  $('tut-fmt').addEventListener('click', format);
+
   $('tut-prev').addEventListener('click', () => cur > 0 && open(cur - 1));
   $('tut-next').addEventListener('click', () => cur < LESSONS.length - 1 && open(cur + 1));
   $('tut-reset').addEventListener('click', () => {
@@ -1406,6 +1428,7 @@ function init(opts) {
   open(cur);
   return {
     run,
+    format,
     repaint: () => { repaint(); renderOut(); },
     // openId opens the lesson with this id; false (and no change) if there
     // is none, so a stale deep link leaves the reader where they were.

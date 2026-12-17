@@ -78,11 +78,11 @@
     background: var(--bg); color: var(--fg); border: 1px solid var(--edge);
     border-radius: 5px; padding: .25rem .4rem; font-size: .85rem;
   }
-  header button#share {
+  header button#share, header button#fmt {
     background: var(--bg); color: var(--fg); border: 1px solid var(--edge);
     border-radius: 5px; padding: .25rem .6rem; font: inherit; font-size: .85rem; cursor: pointer;
   }
-  header button#share:hover { border-color: var(--accent); color: var(--accent); }
+  header button#share:hover, header button#fmt:hover { border-color: var(--accent); color: var(--accent); }
   header .spacer { flex: 1; }
   header a { color: var(--accent); text-decoration: none; font-size: .85rem; }
   nav.tabs { display: inline-flex; gap: .1rem; background: var(--bg); border: 1px solid var(--edge); border-radius: 7px; padding: .14rem; }
@@ -270,6 +270,7 @@
     <select id="example"><option value="">— pick —</option></select>
   </label>
   <label class="playctl"><input type="checkbox" id="pretty" checked> pretty</label>
+  <button class="playctl" id="fmt" title="gofmt the program (⌘S / Ctrl+S)">fmt</button>
   <button class="playctl" id="share" title="Copy a link that opens this program">share</button>
   <label><input type="checkbox" id="hl" checked> highlight</label>
   <span class="spacer"></span>
@@ -333,6 +334,7 @@
       </div>
     </div>
     <footer id="tut-foot">
+      <button id="tut-fmt" title="gofmt the code (⌘S / Ctrl+S)">fmt</button>
       <button id="tut-reset" title="Restore the lesson's starter code">reset</button>
       <button id="tut-solution" title="Load the solution">solution</button>
       <button id="tut-toplay" title="Copy this code into the Playground tab">open in playground</button>
@@ -569,6 +571,40 @@ func main() {
       $('outstat').className = 'stat ok';
     });
   }
+
+  // --- gofmt -------------------------------------------------------------------
+  // The fmt button and Cmd/Ctrl+S ("format on save") run go/format inside
+  // the worker's wasm (eleRun.fmt), then run the program at once — saving
+  // in this page means the draft write that run() does. A syntax error
+  // leaves the text untouched and is shown like a run error.
+  function format() {
+    if (!ready) return;
+    const sent = src.value;
+    eleRun.fmt(sent).then(r => {
+      // Typed into while the worker was busy: the result is for older
+      // text, and applying it would eat the new keystrokes.
+      if (src.value !== sent) return;
+      if (r.error !== undefined) {
+        markSrc(r.line || 0);
+        errBox.textContent = 'gofmt: ' + (r.line ? 'line ' + r.line + ':' + r.col + ' — ' : '') + r.error;
+        errBox.style.display = 'block';
+        return;
+      }
+      eleHi.replaceText(src, r.src); // fires input when it changes anything
+      clearTimeout(timer);
+      run();
+    });
+  }
+  $('fmt').addEventListener('click', format);
+
+  // Cmd/Ctrl+S anywhere in the page formats the visible editor. The browser's
+  // own "Save Page" is never what a reader of this page means by it.
+  document.addEventListener('keydown', e => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+    e.preventDefault();
+    if (document.body.dataset.tab === 'tutorial') { if (tutorial) tutorial.format(); }
+    else format();
+  });
 
   // --- wiring ----------------------------------------------------------------
   src.addEventListener('input', () => { leaveLink(); schedule(); });

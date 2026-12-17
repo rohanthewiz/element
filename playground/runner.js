@@ -3,6 +3,8 @@
  * Global `eleRun`:
  *   eleRun.run(src) -> Promise of eleGo.run's result shape
  *                      {html, pretty, stderr, ms} | {error, line?, col?, ...}
+ *   eleRun.fmt(src) -> Promise of eleGo.fmt's result shape
+ *                      {src} | {error, line?, col?}
  *   eleRun.isReady() / eleRun.onBoot(cb) / eleRun.version() / eleRun.examples()
  *
  * A watchdog kills and respawns the worker if a run exceeds WATCHDOG_MS;
@@ -80,22 +82,38 @@
 		onBoot: function (cb) { if (booted) cb(); else bootCbs.push(cb); },
 
 		run: function (src) {
-			return new Promise(function (resolve) {
-				var id = nextId++;
-				var send = function () {
-					pending[id] = {
-						resolve: resolve,
-						watchdog: setTimeout(function () {
-							delete pending[id];
-							resolve({ error: 'timed out after ~5s — infinite loop? (interpreter restarted)' });
-							killAndRespawn();
-						}, WATCHDOG_MS),
-					};
-					worker.postMessage({ id: id, src: src });
-				};
-				if (ready) send();
-				else sendQueue.push(send); // flushed when the (re)spawn is ready
-			});
+			return request({ src: src }, 'timed out after ~5s — infinite loop? (interpreter restarted)');
+		},
+
+		// fmt shares the worker (and its FIFO) with run rather than getting
+		// a worker of its own: gofmt takes a few ms, and a second wasm
+		// instance would double the page's memory for it. A fmt queued
+		// behind a runaway run is settled by that run's watchdog restart.
+		fmt: function (src) {
+			return request({ src: src, op: 'fmt' }, 'formatter timed out (interpreter restarted)');
 		},
 	};
+
+	// request sends msg (plus a fresh id) to the worker and resolves with
+	// its result. A watchdog per request turns a wedged worker into an
+	// error result and a fresh worker; timeoutMsg is that error's text.
+	function request(msg, timeoutMsg) {
+		return new Promise(function (resolve) {
+			var id = nextId++;
+			msg.id = id;
+			var send = function () {
+				pending[id] = {
+					resolve: resolve,
+					watchdog: setTimeout(function () {
+						delete pending[id];
+						resolve({ error: timeoutMsg });
+						killAndRespawn();
+					}, WATCHDOG_MS),
+				};
+				worker.postMessage(msg);
+			};
+			if (ready) send();
+			else sendQueue.push(send); // flushed when the (re)spawn is ready
+		});
+	}
 })();

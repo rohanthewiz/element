@@ -5,6 +5,7 @@
 //
 //	eleGo.run(src) ->
 //	    {html, pretty, stderr, ms} | {error, line, col, stderr, ms}
+//	eleGo.fmt(src) -> {src} | {error, line, col}
 //	eleGo.examples() -> [{name, source}]
 //	eleGo.version -> short vcs revision or "dev"
 //
@@ -33,6 +34,7 @@ func main() {
 	g := js.Global()
 	api := g.Get("Object").New()
 	api.Set("run", js.FuncOf(run))
+	api.Set("fmt", js.FuncOf(fmtSrc))
 	api.Set("examples", js.FuncOf(listExamples))
 	api.Set("version", version())
 	g.Set("eleGo", api)
@@ -64,6 +66,25 @@ func run(_ js.Value, args []js.Value) any {
 	out["html"] = res.Stdout
 	out["pretty"] = element.PrettyHTML(res.Stdout)
 	return out
+}
+
+// fmtSrc implements eleGo.fmt(src): gofmt in the page, no interpreter run.
+// On a syntax error the page keeps the editor text as it is and marks
+// line:col, the same way it shows a run error.
+func fmtSrc(_ js.Value, args []js.Value) any {
+	if len(args) < 1 || args[0].Type() != js.TypeString {
+		return map[string]any{"error": "fmt(src): src must be a string"}
+	}
+	res := runner.Format(args[0].String())
+	if res.Err != nil {
+		out := map[string]any{"error": res.Err.Error()}
+		if res.Line > 0 {
+			out["line"] = res.Line
+			out["col"] = res.Col
+		}
+		return out
+	}
+	return map[string]any{"src": res.Src}
 }
 
 // listExamples implements eleGo.examples().

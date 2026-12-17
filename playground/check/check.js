@@ -28,6 +28,11 @@
 //             Checks get (html, flat) exactly as tutorial.js's page code
 //             builds them: flat = html with whitespace runs collapsed.
 //
+//   gofmt     every program through the native runner's -fmt (go/format,
+//             what the page's fmt button and Cmd/Ctrl+S use): each must
+//             already be gofmt-clean, so formatting a starter, solution or
+//             example in the page never churns it.
+//
 //   compiled  every program compiled with the Go toolchain against the same
 //             element checkout, and its stdout compared with the
 //             interpreter's html. This is what catches interpreter bugs
@@ -41,6 +46,9 @@
 //             native runner's, byte for byte. Same interpreter, different
 //             GOOS/GOARCH: this catches js/wasm-only breakage (syscall/js
 //             plumbing, the symbols tables, 32-bit int differences).
+//             eleGo.fmt is held to the native -fmt output the same way, on
+//             each program and on a de-indented copy of it (so the check
+//             exercises real reformatting, not only fixed points).
 //
 // Normalisation before comparing (debug mode is the only nondeterminism):
 //   - debug ids are `<tag>-<8 base64url chars>` (`br-mh0LNdJf`, from
@@ -154,6 +162,23 @@ for (const p of programs) {
   ok(p.key);
 }
 
+// ---------------------------------------------------------------- gofmt ----
+phase('gofmt (native runner -fmt)');
+const nativeFmt = (src) => {
+  const r = spawnSync(runnerBin, ['-fmt'], { input: src, encoding: 'utf8' });
+  try { return JSON.parse(r.stdout); } catch { return { error: `runner -fmt printed no JSON (exit ${r.status}): ${r.stderr}` }; }
+};
+// deindent strips every line's leading whitespace: a cheap way to make a
+// program gofmt has to re-indent. Raw strings spanning lines would change
+// meaning, but only formatter agreement (native vs wasm) is checked on it.
+const deindent = (src) => src.replace(/^[ \t]+/gm, '');
+for (const p of programs) {
+  const res = nativeFmt(p.src);
+  if (res.error) { fail(p.key, `gofmt: ${res.error}${res.line ? ` (line ${res.line}:${res.col})` : ''}`); continue; }
+  if (res.src !== p.src) { fail(p.key, `not gofmt-clean (want = shipped, got = formatted)\n       ${firstDiff(p.src, res.src)}`); continue; }
+  ok(p.key);
+}
+
 // ------------------------------------------------------------- compiled ----
 phase('compiled (go build vs yaegi)');
 const buildRoot = path.join(WASM_MOD, '.check');
@@ -213,6 +238,20 @@ async function wasmPhase() {
       if (a !== b) { bad = true; fail(p.key, `wasm ${field} differs from native (want = native)\n       ${firstDiff(a, b)}`); }
     }
     if (!bad) ok(p.key);
+  }
+
+  // eleGo.fmt against the native -fmt, on the program as shipped and on a
+  // de-indented copy. Errors must agree too (a de-indented raw string can
+  // still parse, so most copies format; any that do not must fail alike).
+  for (const p of programs) {
+    for (const [label, src] of [['fmt', p.src], ['fmt(deindented)', deindent(p.src)]]) {
+      const want = nativeFmt(src);
+      const got = globalThis.eleGo.fmt(src);
+      const a = want.error ? `error ${want.line}:${want.col} ${want.error}` : want.src;
+      const b = got.error ? `error ${got.line}:${got.col} ${got.error}` : got.src;
+      if (a !== b) fail(p.key, `wasm ${label} differs from native (want = native)\n       ${firstDiff(a, b)}`);
+      else ok(`${p.key} ${label}`);
+    }
   }
 }
 

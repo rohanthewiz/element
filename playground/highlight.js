@@ -285,7 +285,65 @@ function errorMark(ta) {
   };
 }
 
-const api = { go, html, css, escape: esc, editor, errorMark };
+// replaceText swaps ta's contents for text the way a formatter should:
+//
+//   - as ONE undoable edit. Assigning ta.value wipes the browser's undo
+//     stack, so Cmd/Ctrl+Z could not take a format back. Instead the
+//     changed span is selected and execCommand('insertText') types over it,
+//     which the browser records like a paste. execCommand is deprecated but
+//     still the only way to edit a textarea undoably (all three engines
+//     support it on textareas); if it reports failure, assignment is the
+//     fallback and only undo is lost.
+//   - over the smallest span: the common prefix and suffix are left alone,
+//     so the edit (and the undo step) covers only what changed, and the
+//     view does not jump when the change is far from the caret.
+//   - keeping the caret on the same code. gofmt changes whitespace (and
+//     import order), so the caret's position is carried across as "after
+//     the Nth non-whitespace character" rather than as a raw offset.
+//
+// Returns false (and touches nothing) when text equals the current value,
+// so formatting a clean buffer leaves its undo history alone. An `input`
+// event fires either way it edits: execCommand fires one itself, the
+// fallback dispatches it, so the host's input listeners (repaint, draft
+// save, debounced run) see a format like any other edit.
+function replaceText(ta, text) {
+	const old = ta.value;
+	if (old === text) return false;
+
+	// Caret as a count of non-whitespace characters before it.
+	const nonWS = (s, end) => {
+		let n = 0;
+		for (let i = 0; i < end; i++) if (!/\s/.test(s[i])) n++;
+		return n;
+	};
+	const keep = nonWS(old, ta.selectionStart);
+
+	// Common prefix p and suffix q (q never overlaps p in either string).
+	let p = 0;
+	const max = Math.min(old.length, text.length);
+	while (p < max && old[p] === text[p]) p++;
+	let q = 0;
+	while (q < max - p && old[old.length - 1 - q] === text[text.length - 1 - q]) q++;
+
+	ta.focus(); // execCommand edits the focused element only
+	ta.setSelectionRange(p, old.length - q);
+	const mid = text.slice(p, text.length - q);
+	const done = mid === ''
+		? document.execCommand('delete', false)
+		: document.execCommand('insertText', false, mid);
+	if (!done || ta.value !== text) {
+		ta.value = text;
+		ta.dispatchEvent(new Event('input'));
+	}
+
+	// Walk the new text to just after the keep-th non-whitespace character.
+	let at = 0;
+	for (let n = 0; at < text.length && n < keep; at++) if (!/\s/.test(text[at])) n++;
+	ta.setSelectionRange(at, at);
+	return true;
+}
+
+const api = { go, html, css, escape: esc, editor, errorMark, replaceText };
 if (typeof window !== 'undefined') window.eleHi = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();

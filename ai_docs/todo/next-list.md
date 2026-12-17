@@ -36,13 +36,10 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   section** (Closed, Non-goals, or one of the three).
 - **Open, Validate and Roadmap stay in ID order.**
 
-**Next ID:** N-033
+**Next ID:** N-034
 
 ## Open
 
-- **N-009** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · value low
-  Playground: gofmt-on-save. yaegi has no formatter, so the wasm would need
-  `go/format` compiled in, at a size cost.
 - **N-012** · raised `2026-0817-1155-attribute-value-escaping-and-TE` · value low
   **`TE` does not help attributes.** There is no escaped-attribute affordance;
   callers use `html.EscapeString`. Revisit only if the quote-only escaping
@@ -54,6 +51,13 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   Minimal repro written this session (tagged `switch x { case 1, 2: }` is
   fine). `TestStagedSourcesAvoidYaegiPitfalls` keeps the construct out of the
   staged sources meanwhile.
+- **N-033** · raised `SESSDOC` · value medium
+  **Run syntax errors get no line mark.** yaegi reports parse errors as
+  `_.go:4:13: …`, and `runner.errPosition` only parses a leading `line:col:`,
+  so a syntax error from `eleGo.run` has no `line` and the editor band
+  (N-005) stays off: only type/run errors are marked. Strip an optional
+  `<file>:` prefix (and show the message without the duplicated position).
+  `fmt` already marks syntax errors (N-009), so the two disagree today.
 
 ## Validate
 
@@ -98,6 +102,21 @@ or Validate when it is next.
 ## Closed
 
 Closures before the seed are recorded in the session docs.
+
+- **N-009** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
+  2026-12-17, `SESSDOC` — the size cost was small: yaegi already links
+  go/scanner, go/parser and go/ast, so `go/format` adds only go/printer +
+  go/format, +385 KB raw / +93 KB gzipped (~3%). `runner.Format` →
+  `eleGo.fmt` (and the native runner's `-fmt`), run in the worker beside
+  `run`. Both editors get a **fmt** button, and Cmd/Ctrl+S anywhere in the
+  page formats the visible editor and runs it (Save Page is suppressed).
+  `eleHi.replaceText` applies the result as one undoable edit over the
+  changed span only, keeps the caret on the same code, and leaves a clean
+  buffer untouched. A syntax error leaves the text alone and marks the line.
+  `check.js` gains a gofmt phase (every shipped program must be gofmt-clean;
+  all already were) and compares wasm `fmt` with native on every program and
+  a de-indented copy of each. Headless Chrome: 17 UI checks pass (format,
+  caret, overlay sync, one-step undo, draft save, error mark, tutorial bench).
 
 - **N-031** · raised
   `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` · closed

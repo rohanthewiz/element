@@ -6,9 +6,11 @@
 //
 //	go run . [-timeout 5s] [file.go]   # source from the file, or stdin
 //	go run . -examples                 # list embedded snippets as JSON
+//	go run . -fmt [file.go]            # gofmt the source instead of running it
 //
 // Output is one JSON object mirroring eleGo.run's result:
 // {"html", "stderr", "ms"} on success, {"error", "line", "col", ...} on failure.
+// With -fmt it mirrors eleGo.fmt's: {"src"} or {"error", "line", "col"}.
 package main
 
 import (
@@ -27,6 +29,7 @@ import (
 func main() {
 	timeout := flag.Duration("timeout", 5*time.Second, "interpretation time limit")
 	examples := flag.Bool("examples", false, "list embedded snippets as JSON and exit")
+	doFmt := flag.Bool("fmt", false, "gofmt the source (print eleGo.fmt's JSON) instead of running it")
 	flag.Parse()
 
 	enc := json.NewEncoder(os.Stdout)
@@ -50,6 +53,21 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+
+	if *doFmt {
+		res := runner.Format(string(src))
+		if res.Err != nil {
+			out := map[string]any{"error": res.Err.Error()}
+			if res.Line > 0 {
+				out["line"] = res.Line
+				out["col"] = res.Col
+			}
+			_ = enc.Encode(out)
+			os.Exit(2)
+		}
+		_ = enc.Encode(map[string]any{"src": res.Src})
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
