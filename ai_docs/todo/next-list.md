@@ -119,7 +119,7 @@ or Validate when it is next.
 Closures before the seed are recorded in the session docs.
 
 - **N-027** · raised `2026-1214-1434-relia-perf-phase3` · closed 2026-12-17,
-  `SESSDOC` — two layout rules in `pretty_html.go`: whitespace-only text
+  `2026-1217-1725-n024-n027-debug-locations-pretty-inline` — two layout rules in `pretty_html.go`: whitespace-only text
   between inline content and an inline tag is kept as one space
   (`<strong>a</strong> <em>b</em>` keeps its space), and a block closing tag
   stays on the line its element opened on when only inline content came between
@@ -129,7 +129,7 @@ Closures before the seed are recorded in the session docs.
   snippet's pretty output changed, as intended; full `check.js` and `go test
   -race ./...` pass.
 - **N-024** · raised `2026-1214-1215-relia-perf-phase2` · closed 2026-12-17,
-  `SESSDOC` — location left out under the interpreter (finding the user's frame
+  `2026-1217-1725-n024-n027-debug-locations-pretty-inline` — location left out under the interpreter (finding the user's frame
   would need yaegi internals it does not expose): `elementCompat` in
   `runner.go` now blanks `newDebugInfo`'s function/location, and the library's
   `details`/`detailsHtml`/Markdown row show the id alone when both are empty
