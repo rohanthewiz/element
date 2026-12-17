@@ -13,8 +13,10 @@ import "strings"
 //
 // # Layout rules
 //
-// One pass over the input, tracking only the nesting depth (2 spaces per
-// level) and whether the last thing written was text:
+// One pass over the input, tracking the nesting depth (2 spaces per level),
+// whether the last thing written was text, whether it was inline content
+// (text or an inline tag), and whether the current line holds a block
+// element opened on it with nothing since that broke the line:
 //
 //   - A block opening tag (anything not in isInlineElement) starts a new line
 //     at the current depth, unless it directly follows text, and then nests
@@ -22,13 +24,19 @@ import "strings"
 //     ("<path .../>").
 //   - A block closing tag steps back one level (never below 0, so stray
 //     closing tags are harmless) and starts a new line unless it directly
-//     follows text. Closing a void element ("</br>") changes no depth: there
-//     is no level to leave.
+//     follows text or closes the element opened on the current line
+//     ("<li><a>Home</a></li>" stays whole rather than putting "</li>" on a
+//     line of its own). Closing a void element ("</br>") changes no depth:
+//     there is no level to leave.
 //   - Inline tags (<span>, <a>, <strong>, …) stay on the line they are on.
 //   - Comments, <!DOCTYPE …> and other <!…>/<?…> markup are laid out like
 //     void elements: on their own line, indented, no depth change.
-//   - Text is written exactly as it is; text that is only HTML whitespace
-//     (space, tab, LF, FF, CR) is dropped, since the layout supplies its own.
+//   - Text is written exactly as it is. Text that is only HTML whitespace
+//     (space, tab, LF, FF, CR) is dropped, since the layout supplies its own,
+//     except between inline content and an inline tag on the same line:
+//     there it is a word space the page renders ("<b>a</b> <i>b</i>" reads
+//     "a b"; dropping it would show "ab"), so it is kept, as one space,
+//     which renders the same as any whitespace run.
 //
 // For example, the first line below becomes the rest:
 //
@@ -93,6 +101,15 @@ func PrettyHTML(html string) string {
 
 	depth := 0
 	lastWasText := false
+	// midInline: the last thing written was text or an inline tag, so the
+	// line ends in inline content. Whitespace after it can be significant.
+	midInline := false
+	// openRun/runDepth: a block element was opened on the current line and
+	// nothing since has started a new line; runDepth is the depth inside it.
+	// Its closing tag then stays on the same line. Every prettyNewLine call
+	// clears openRun.
+	openRun := false
+	runDepth := 0
 
 	i := 0
 	for i < len(html) {
@@ -105,6 +122,12 @@ func PrettyHTML(html string) string {
 			if !isHTMLSpaceOnly(text) {
 				result.WriteString(text) // as-is, to preserve meaningful spaces
 				lastWasText = true
+				midInline = true
+			} else if midInline && i < len(html) && isInlineElement(lowerName(tagNameAt(html, i))) {
+				// A word space between inline content and an inline tag:
+				// the browser renders it, so it must survive.
+				result.WriteByte(' ')
+				lastWasText = true
 			}
 			continue
 		}
@@ -115,10 +138,12 @@ func PrettyHTML(html string) string {
 			end := markupDeclEnd(html, i)
 			if !lastWasText {
 				prettyNewLine(&result, depth)
+				openRun = false
 			}
 			result.WriteString(html[i:end])
 			i = end
 			lastWasText = false
+			midInline = false
 
 		case '/':
 			// Closing tag.
@@ -129,20 +154,30 @@ func PrettyHTML(html string) string {
 				break // leaves the switch; i = len(html) ends the loop
 			}
 			lower := lowerName(name)
-			if !isInlineElement(lower) {
+			inline := isInlineElement(lower)
+			if !inline {
+				// Closing the element opened on this line (only inline
+				// content since): keep "<li><a>x</a></li>" on one line.
+				// Checked before the depth changes, since runDepth is the
+				// depth inside that element.
+				sameLine := openRun && depth == runDepth
 				// Void elements have no level to leave ("</br>" is even read
 				// as "<br>" by browsers); the clamp keeps stray closing tags
 				// from driving depth negative.
 				if depth > 0 && !isSingleTag(lower) {
 					depth--
 				}
-				if !lastWasText {
+				if !lastWasText && !sameLine {
 					prettyNewLine(&result, depth)
 				}
+				// The element is finished; whatever closes next was opened
+				// on an earlier line.
+				openRun = false
 			}
 			result.WriteString(html[i : end+1])
 			i = end + 1
 			lastWasText = false
+			midInline = inline
 
 		default:
 			// Opening tag.
@@ -158,13 +193,16 @@ func PrettyHTML(html string) string {
 
 			if !inline && !lastWasText {
 				prettyNewLine(&result, depth)
+				openRun = false
 			}
 			result.WriteString(html[i : end+1])
 			i = end + 1
 			lastWasText = false
+			midInline = inline
 
 			if !void && !inline {
 				depth++
+				openRun, runDepth = true, depth
 			}
 
 			// Verbatim content runs from here to the element's own closing
@@ -295,6 +333,27 @@ func isTagStart(s string, i int) bool {
 		return i+2 < len(s) && isASCIIAlpha(s[i+2])
 	}
 	return isASCIIAlpha(c) || c == '!' || c == '?'
+}
+
+// tagNameAt returns the name of the tag starting at s[i] (a tag start, see
+// isTagStart) as written, without the '/' of a closing tag; "" for comments
+// and other "<!…>"/"<?…>" markup. It ends the name where scanTag does, so
+// "h1" and custom elements ("my-el") come back whole. It only reads the name:
+// scanTag would scan the attributes too, and PrettyHTML calls this to look
+// ahead from whitespace, before the main loop scans that tag properly.
+func tagNameAt(s string, i int) string {
+	j := i + 1
+	if j < len(s) && (s[j] == '!' || s[j] == '?') {
+		return ""
+	}
+	if j < len(s) && s[j] == '/' {
+		j++
+	}
+	start := j
+	for j < len(s) && !isTagNameEnd(s[j]) {
+		j++
+	}
+	return s[start:j]
 }
 
 // nextTagStart returns the index of the first tag start at or after from, or

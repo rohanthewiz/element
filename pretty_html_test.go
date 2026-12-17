@@ -15,7 +15,7 @@ func TestPrettyHTML(t *testing.T) {
 		// Unbalanced closing tags used to drive depth negative and panic in
 		// strings.Repeat. Depth is clamped at 0, and nesting resumes normally.
 		{"stray closing tag", "</div>", "</div>\n"},
-		{"extra closing tag", "<div></div></div>", "<div>\n</div>\n</div>\n"},
+		{"extra closing tag", "<div></div></div>", "<div></div>\n</div>\n"},
 		{"closing void tag", "</br>", "</br>\n"},
 		{"nesting after stray close",
 			"</div><div><p>x</p></div>",
@@ -91,7 +91,7 @@ func TestPrettyHTML(t *testing.T) {
 			"<div>\n  <!-->\n  <!--->\n  <p>x</p>\n</div>\n"},
 		{"processing instruction",
 			`<?xml version="1.0"?><svg><g></g></svg>`,
-			"<?xml version=\"1.0\"?>\n<svg>\n  <g>\n  </g>\n</svg>\n"},
+			"<?xml version=\"1.0\"?>\n<svg>\n  <g></g>\n</svg>\n"},
 
 		// "/>" ends a self-closing tag, which opens no level.
 		{"self-closing svg children",
@@ -122,6 +122,48 @@ func TestPrettyHTML(t *testing.T) {
 		{"unterminated tag", "<div><p", "<div><p\n"},
 		{"unterminated comment", "<div><!-- open<p>x</p>", "<div>\n  <!-- open<p>x</p>\n"},
 		{"unclosed script", "<script>a<b", "<script>a<b\n"},
+
+		// Whitespace between inline content and an inline tag is a word
+		// space the page renders: kept, collapsed to one space. Elsewhere
+		// the layout replaces it.
+		{"space between inline elements",
+			"<p><strong>a</strong> <em>b</em></p>",
+			"<p><strong>a</strong> <em>b</em></p>\n"},
+		{"newline run between inline elements",
+			"<p><a>x</a>\n    <a>y</a></p>",
+			"<p><a>x</a> <a>y</a></p>\n"},
+		{"space before inline closing tag",
+			"<p><span>a <b>b</b> </span></p>",
+			"<p><span>a <b>b</b> </span></p>\n"},
+		{"space before uppercase inline tag",
+			"<P><B>a</B> <I>b</I></P>",
+			"<P><B>a</B> <I>b</I></P>\n"},
+		{"space after block open dropped",
+			"<div> <span>a</span></div>",
+			"<div><span>a</span></div>\n"},
+		{"space before block dropped",
+			"<div><span>a</span> <p>b</p></div>",
+			"<div><span>a</span>\n  <p>b</p>\n</div>\n"},
+		{"space after block close dropped",
+			"<div><p>a</p> <span>b</span></div>",
+			"<div>\n  <p>a</p><span>b</span>\n</div>\n"},
+		{"space before comment dropped",
+			"<p><b>a</b> <!-- c --></p>",
+			"<p><b>a</b>\n  <!-- c -->\n</p>\n"},
+		{"trailing space dropped", "<b>a</b> ", "<b>a</b>\n"},
+
+		// A block closing tag stays on the line its element opened on.
+		{"inline-only block stays on one line",
+			"<ul><li><a href=\"/\">Home</a></li><li><a>X</a></li></ul>",
+			"<ul>\n  <li><a href=\"/\">Home</a></li>\n  <li><a>X</a></li>\n</ul>\n"},
+		{"block opened on an earlier line closes on its own",
+			"<div><p>x</p><span>a</span></div>",
+			"<div>\n  <p>x</p><span>a</span>\n</div>\n"},
+		// The look-ahead reads the whole name: "b-x" is a (block) custom
+		// element, not the inline "b".
+		{"custom element name read whole",
+			"<p><b>a</b> <b-x>c</b-x></p>",
+			"<p><b>a</b>\n  <b-x>c</b-x>\n</p>\n"},
 
 		// A non-breaking space is content, not layout whitespace.
 		{"nbsp-only cell",

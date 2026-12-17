@@ -60,14 +60,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   **`TE` does not help attributes.** There is no escaped-attribute affordance;
   callers use `html.EscapeString`. Revisit only if the quote-only escaping
   proves insufficient.
-- **N-027** · raised `2026-1214-1434-relia-perf-phase3` · value low
-  **`PrettyHTML` inline whitespace:** whitespace-only text is dropped even
-  between inline elements, so `<strong>a</strong> <em>b</em>` pretty-prints as
-  `…</strong><em>…` and renders "ab" instead of "a b". Related cosmetic quirk:
-  a block closing tag after an inline closing tag gets its own line
-  (`<li><a>Home</a>\n</li>`). Both predate Phase 3, which kept the layout
-  rules unchanged. A fix needs a rule for when whitespace is significant
-  (inline on both sides), and changes pretty output in the playground.
 - **N-028** · raised `2026-1214-1434-relia-perf-phase3` · value low
   **Report the yaegi switch bug upstream:** in a tagless switch, yaegi tests
   only the first expression of a multi-expression case
@@ -126,6 +118,16 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-027** · raised `2026-1214-1434-relia-perf-phase3` · closed 2026-12-17,
+  `SESSDOC` — two layout rules in `pretty_html.go`: whitespace-only text
+  between inline content and an inline tag is kept as one space
+  (`<strong>a</strong> <em>b</em>` keeps its space), and a block closing tag
+  stays on the line its element opened on when only inline content came between
+  (`<li><a>Home</a></li>`, `<div></div>`). Thirteen new `TestPrettyHTML` cases;
+  two expectations changed to the one-line form. Still 1 alloc, and benchstat
+  shows no time change (p=0.185). In the playground only the `components`
+  snippet's pretty output changed, as intended; full `check.js` and `go test
+  -race ./...` pass.
 - **N-024** · raised `2026-1214-1215-relia-perf-phase2` · closed 2026-12-17,
   `SESSDOC` — location left out under the interpreter (finding the user's frame
   would need yaegi internals it does not expose): `elementCompat` in
