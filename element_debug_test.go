@@ -3,6 +3,7 @@ package element
 import (
 	"bytes"
 	"html"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -306,6 +307,7 @@ func TestDebugShowIsSortedAndStable(t *testing.T) {
 // open tags behind on every run tried. Run with -race too: the report reads
 // the concerns map other goroutines are writing.
 func TestDebugShowWhileRendering(t *testing.T) {
+	silenceStdout(t) // thousands of DebugShow reports otherwise flood `go test -v`
 	DebugSet()
 	defer DebugClear()
 
@@ -344,6 +346,32 @@ func TestDebugShowWhileRendering(t *testing.T) {
 	for key := range concerns.snapshot() {
 		t.Errorf("concern left behind by a finished render: %s", key)
 	}
+}
+
+// silenceStdout points os.Stdout at the null device until the test ends.
+//
+// DebugShow always prints its Markdown report to stdout (that is its job in an
+// app), and TestDebugShowWhileRendering calls it thousands of times, which
+// buried the rest of `go test -v` under ~10k lines. Quieting it here rather
+// than giving DebugShow a quiet option keeps the public API unchanged for a
+// test-only problem.
+//
+// fmt.Print* read the os.Stdout variable on every call, so swapping it works.
+// The swap is process-wide: it is safe because this package's tests do not
+// call t.Parallel, and the caller must swap before starting any goroutine
+// that prints, so the assignment happens-before their reads (race detector).
+func silenceStdout(t *testing.T) {
+	t.Helper()
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open %s: %v", os.DevNull, err)
+	}
+	orig := os.Stdout
+	os.Stdout = null
+	t.Cleanup(func() {
+		os.Stdout = orig
+		_ = null.Close()
+	})
 }
 
 // detailsHtml escapes every field for HTML, and the location also for the

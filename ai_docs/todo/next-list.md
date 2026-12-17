@@ -36,7 +36,7 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   section** (Closed, Non-goals, or one of the three).
 - **Open, Validate and Roadmap stay in ID order.**
 
-**Next ID:** N-032
+**Next ID:** N-033
 
 ## Open
 
@@ -66,10 +66,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   compiled frames. The `debug` lesson already says locations are shown "when
   compiled natively". What remains: find the user's frame under the
   interpreter, or leave the location out of the report there.
-- **N-025** · raised `2026-1214-1215-relia-perf-phase2` · value low
-  **`DebugShow` always prints to stdout:** `TestDebugShowWhileRendering` calls
-  it hundreds of times, so `go test -v` output is noisy. Consider a quiet
-  option, or accept the noise.
 - **N-027** · raised `2026-1214-1434-relia-perf-phase3` · value low
   **`PrettyHTML` inline whitespace:** whitespace-only text is dropped even
   between inline elements, so `<strong>a</strong> <em>b</em>` pretty-prints as
@@ -96,6 +92,11 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   deploys without running it. A step after "Build playground" would stop a
   broken snippet or lesson from deploying (it rebuilds the wasm unless the
   script gains a `--no-build` flag).
+- **N-032** · raised `SESSDOC` · value low
+  **`staticcheck ./...` is not clean (pre-existing):** SA4026 at
+  `components/table_test.go:288` (`-0.0` literal is not negative zero), S1003
+  at `helpers.go:199` (use `strings.ContainsAny`), and an "error obtaining VCS
+  status" compile error from one package (`-buildvcs=false` hint).
 
 ## Validate
 
@@ -141,6 +142,12 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-025** · raised `2026-1214-1215-relia-perf-phase2` · closed 2026-12-17,
+  `SESSDOC` — quieted in the test rather than the API:
+  `TestDebugShowWhileRendering` points `os.Stdout` at the null device via a new
+  `silenceStdout(t)` helper (safe: no `t.Parallel` in the package, swap
+  precedes the renderer goroutines). Its `-v` output went from ~10,140 lines to
+  4; `go test -race ./...` passes.
 - **N-023** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
   2026-12-17, `SESSDOC` — headless Chrome (playwright-core from a scratch dir)
   on https://rohanthewiz.github.io/element/, deployed `build cd965a3`: every
