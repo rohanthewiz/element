@@ -91,7 +91,7 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   pointing `aria-labelledby` at a title that is not rendered, which was a
   dangling reference; a `role="dialog"` still needs a name. Option: an
   `AriaLabel` field (or default) used when `Title` is empty.
-- **N-031** · raised `SESSDOC` · value low
+- **N-031** · raised `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` · value low
   **Run `playground/check/check.js` in CI.** The Pages workflow builds and
   deploys without running it. A step after "Build playground" would stop a
   broken snippet or lesson from deploying (it rebuilds the wasm unless the
@@ -148,7 +148,7 @@ or Validate when it is next.
 Closures before the seed are recorded in the session docs.
 
 - **N-020** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
-  2026-12-17, `SESSDOC` — `playground/check/check.js` (no npm deps): runs
+  2026-12-17, `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` — `playground/check/check.js` (no npm deps): runs
   `build.sh`, builds the native runner, then runs every snippet, lesson
   starter/solution and `check/testdata/extras/*.go` (components, PrettyHTML edge cases,
   escaping) natively with the lesson checks, compiled with `go build` and
@@ -157,15 +157,15 @@ Closures before the seed are recorded in the session docs.
   in `playground/README.md`. All 38 programs pass; a temporary extra with
   `switch { case a, b: }` failed the compiled phase as it should.
 - **N-014** · raised `2026-0817-1155-attribute-value-escaping-and-TE` · closed
-  2026-12-17, `SESSDOC` — CLAUDE.md's Termination Methods list and Element
+  2026-12-17, `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` — CLAUDE.md's Termination Methods list and Element
   Structure note now name `.TE()` (escaping, plus builder-level `b.TE`);
   ARCHITECTURE.md's termination table has a `TE` row and a note on when to use
   `T` vs `TE`, matching the README.
 - **N-022** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
-  2026-12-17, `SESSDOC` — `gofmt -w` on `examples/form_example/contact_form.go`
+  2026-12-17, `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` — `gofmt -w` on `examples/form_example/contact_form.go`
   (one stray blank line); `gofmt -l .` is now empty and the example builds.
 - **N-019** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
-  2026-12-17, `SESSDOC` — `go mod tidy` in `playground/wasm` dropped
+  2026-12-17, `2026-1217-1713-n019-n022-n014-n020-playground-check-harness` — `go mod tidy` in `playground/wasm` dropped
   `// indirect` from `serr`; nothing else changed. `go build ./...` and
   `go vet ./...` there are clean.
 - **N-030** · raised `2026-1214-2125-relia-perf-phase4` · closed
