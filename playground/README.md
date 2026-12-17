@@ -61,7 +61,7 @@ node playground/check/check.js -v         # name every program checked
 ```
 
 Runs every snippet, every lesson's starter and solution, and the programs
-in `check/extras/` (every component, `PrettyHTML` edge cases, escaping):
+in `check/testdata/extras/` (every component, `PrettyHTML` edge cases, escaping):
 
 - **native**: through the native runner. Each one must run; a lesson's
   starter must *not* pass its check and its solution must.
@@ -73,7 +73,7 @@ in `check/extras/` (every component, `PrettyHTML` edge cases, escaping):
 
 Debug ids (`br-mh0LNdJf`) are masked, and so are debug-report locations
 when compiled output is compared with interpreted output. Needs Go and Node 18+,
-and no npm packages. Add a program to `check/extras/` to pin an interpreter
+and no npm packages. Add a program to `check/testdata/extras/` to pin an interpreter
 behaviour.
 
 ## Deploy

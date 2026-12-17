@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Playground verification harness: runs every program the playground ships
 // (examples-menu snippets, each tutorial lesson's starter and solution, and
-// the extra programs in ./extras) through every way the playground can run
+// the extra programs in ./testdata/extras) through every way the playground can run
 // them, and checks the results agree.
 //
 //   node playground/check/check.js            # all phases (builds ele.wasm)
@@ -92,7 +92,9 @@ for (const l of LESSONS) {
   if (l.solution) programs.push({ key: `lesson-${l.id}-solution`, src: l.solution, kind: 'solution', lesson: l });
 }
 
-const extrasDir = path.join(__dirname, 'extras');
+// Under testdata/ so the root module's `./...` skips them: each file is its
+// own main package, which would not build as one package.
+const extrasDir = path.join(__dirname, 'testdata', 'extras');
 for (const f of fs.readdirSync(extrasDir).filter((f) => f.endsWith('.go')).sort()) {
   programs.push({ key: `extra-${path.basename(f, '.go')}`, src: fs.readFileSync(path.join(extrasDir, f), 'utf8'), kind: 'extra' });
 }

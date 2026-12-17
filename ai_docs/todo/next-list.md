@@ -150,7 +150,7 @@ Closures before the seed are recorded in the session docs.
 - **N-020** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
   2026-12-17, `SESSDOC` — `playground/check/check.js` (no npm deps): runs
   `build.sh`, builds the native runner, then runs every snippet, lesson
-  starter/solution and `check/extras/*.go` (components, PrettyHTML edge cases,
+  starter/solution and `check/testdata/extras/*.go` (components, PrettyHTML edge cases,
   escaping) natively with the lesson checks, compiled with `go build` and
   compared with yaegi, and through `ele.wasm` in Node compared with native
   (`html` and `pretty`), with debug ids and report locations masked. Documented
