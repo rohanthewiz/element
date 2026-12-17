@@ -194,11 +194,16 @@ Single tags are not required to be terminated, but for consistency just terminat
 | Method | Use Case | Example |
 |--------|----------|---------|
 | `R(children...)` | Mixed/multiple children | `b.Div().R(b.P(), b.Span())` |
-| `T(texts...)` | Text-only content | `b.P().T("Hello")` |
+| `T(texts...)` | Text-only content, written verbatim | `b.P().T("Hello")` |
+| `TE(texts...)` | Text-only content, HTML-escaped (untrusted data) | `b.Td().TE(user.Name)` |
 | `F(fmt, args)` | Formatted text | `b.Span().F("Count: %d", 42)` |
 | `R()` (recommended) | Single-tag elements | `b.Br().R()`, `b.Img("src", "x.png").R()` |
 
 This pattern prevents unclosed tags and provides clear semantics.
+
+`T` and `F` do not escape: a string literal you wrote goes through `T`, everything else
+through `TE` (`html.EscapeString` on each argument). `TE` is a separate method rather
+than a change to `T` so that apps which inline markup through `T` keep working.
 
 ---
 

@@ -52,7 +52,7 @@ See ai_docs/ARCHITECTURE.md
 2. **Element Structure** (`element.go`)
    - Core Element struct that represents HTML elements
    - Elements are opened immediately when created
-   - Closing is deferred until `.R()` or `.T()` or `.F()` is called
+   - Closing is deferred until `.R()`, `.T()`, `.TE()` or `.F()` is called
 
 3. **Component System** (`component.go`)
    - Interface for reusable HTML components
@@ -70,7 +70,8 @@ See ai_docs/ARCHITECTURE.md
 
 2. **Termination Methods**:
    - `.R(children...)` - Renders children then closes the element
-   - `.T(text...)` - For elements with only text content
+   - `.T(text...)` - For elements with only text content (written verbatim, not escaped)
+   - `.TE(text...)` - Like `.T()`, but HTML-escapes each argument first; use it for text that did not come from your own code (database values, request data, API responses). `b.TE(...)` is the builder-level form
    - `.F(format, params...)` - For elements only text content -- formatted
    - Single-tag elements (like `<br>`) don't require termination, however so the developer doesn't have to track single vs paired elements, it is recommended to close single tag elements with `.R()`
 
