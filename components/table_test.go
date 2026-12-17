@@ -285,7 +285,8 @@ func TestTable_NumericCellsFormatting(t *testing.T) {
 		{0, "0"}, {-1, "-1"}, {math.MaxInt, strconv.Itoa(math.MaxInt)}, {math.MinInt, strconv.Itoa(math.MinInt)},
 		{int64(math.MaxInt64), "9223372036854775807"}, {int64(math.MinInt64), "-9223372036854775808"},
 		{uint64(math.MaxUint64), "18446744073709551615"},
-		{3.14, "3.14"}, {-0.0, "0"}, {math.Copysign(0, -1), "-0"}, {1e21, "1000000000000000000000"},
+		// Negative zero needs math.Copysign: in Go the literal -0.0 is +0.
+		{3.14, "3.14"}, {0.0, "0"}, {math.Copysign(0, -1), "-0"}, {1e21, "1000000000000000000000"},
 		{5e-324, strconv.FormatFloat(5e-324, 'f', -1, 64)},
 		{1e308, strconv.FormatFloat(1e308, 'f', -1, 64)},
 		{math.NaN(), "NaN"}, {math.Inf(1), "+Inf"}, {math.Inf(-1), "-Inf"},

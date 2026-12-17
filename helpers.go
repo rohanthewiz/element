@@ -196,7 +196,7 @@ func writeEscapedHTML(sb *bytes.Buffer, s string) {
 // escapeHTMLString is writeEscapedHTML returning a string, for the debug
 // report. It returns s itself when there is nothing to escape.
 func escapeHTMLString(s string) string {
-	if strings.IndexAny(s, `&'<>"`) < 0 {
+	if !strings.ContainsAny(s, `&'<>"`) {
 		return s
 	}
 	var buf bytes.Buffer

@@ -92,11 +92,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   deploys without running it. A step after "Build playground" would stop a
   broken snippet or lesson from deploying (it rebuilds the wasm unless the
   script gains a `--no-build` flag).
-- **N-032** · raised `SESSDOC` · value low
-  **`staticcheck ./...` is not clean (pre-existing):** SA4026 at
-  `components/table_test.go:288` (`-0.0` literal is not negative zero), S1003
-  at `helpers.go:199` (use `strings.ContainsAny`), and an "error obtaining VCS
-  status" compile error from one package (`-buildvcs=false` hint).
 
 ## Validate
 
@@ -142,6 +137,14 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-032** · raised `SESSDOC` · closed 2026-12-17, `SESSDOC` —
+  `escapeHTMLString` uses `!strings.ContainsAny` (S1003); the table test's
+  `-0.0` case is written `0.0` with a note that negative zero needs
+  `math.Copysign` (SA4026). Both code findings are gone. The "VCS status" error
+  was the environment, not the repo: the installed staticcheck v0.6.1 was built
+  with go1.24 and cannot load go1.26's stdlib (`GOFLAGS=-buildvcs=false`
+  exposes the real error). Reinstall it with go1.26 to clear it. Tests and
+  `check.js --no-wasm` pass.
 - **N-025** · raised `2026-1214-1215-relia-perf-phase2` · closed 2026-12-17,
   `SESSDOC` — quieted in the test rather than the API:
   `TestDebugShowWhileRendering` points `os.Stdout` at the null device via a new
