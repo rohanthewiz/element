@@ -109,7 +109,7 @@ or Validate when it is next.
 Closures before the seed are recorded in the session docs.
 
 - **N-005** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
-  2026-12-17, `SESSDOC` — the editor has no gutter, so the marker is a band
+  2026-12-17, `2026-1217-1729-n007-n006-n005-playground-links-error-mark` — the editor has no gutter, so the marker is a band
   behind the error line with a red left edge (`eleHi.errorMark` in
   `highlight.js`), used by the playground and tutorial editors. It is placed
   from the textarea's padding and line height, follows scrolling, and is
@@ -119,7 +119,7 @@ Closures before the seed are recorded in the session docs.
   of line 6; typing, a clean run and a lesson reset clear it; no page errors;
   checked in a screenshot.
 - **N-006** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
-  2026-12-17, `SESSDOC` — a **share** button writes `#z=<deflate-raw +
+  2026-12-17, `2026-1217-1729-n007-n006-n005-playground-links-error-mark` — a **share** button writes `#z=<deflate-raw +
   base64url source>` (`#src=` uncompressed fallback) and copies the link.
   Opening one loads the program without overwriting the reader's saved draft
   until they edit, and editing drops the hash. Headless checks: round trip with
@@ -128,7 +128,7 @@ Closures before the seed are recorded in the session docs.
   screenshots. Shares the router with N-007; both are documented in
   `playground/README.md` (Links).
 - **N-007** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
-  2026-12-17, `SESSDOC` — `#tut/<id>` opens the tutorial at that lesson, and
+  2026-12-17, `2026-1217-1729-n007-n006-n005-playground-links-error-mark` — `#tut/<id>` opens the tutorial at that lesson, and
   the hash follows the lesson as the reader moves (`replaceState`, no history
   spam). `tutorial.js`'s `init` takes `{lessonId, onOpen}` and returns
   `openId`/`current`; routing stays in `index.html`. Headless Chrome against a
