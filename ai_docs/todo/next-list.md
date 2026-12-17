@@ -64,10 +64,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   Document `TE` in `CLAUDE.md`. Its "Termination Methods" list (and the
   termination table in `ai_docs/ARCHITECTURE.md`) names only `R`, `T`, `F`.
   The README half is done (`45d68ce`, 2026-09-19).
-- **N-019** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value low
-  **`playground/wasm/go.mod`:** drop `// indirect` from
-  `github.com/rohanthewiz/serr` (`runner/runner.go` imports it directly;
-  `go mod tidy` makes this change).
 - **N-022** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value low
   **`examples/form_example/contact_form.go`:** not gofmt-clean (pre-existing).
 - **N-024** · raised `2026-1214-1215-relia-perf-phase2` · value low
@@ -171,6 +167,10 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-019** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
+  2026-12-17, `SESSDOC` — `go mod tidy` in `playground/wasm` dropped
+  `// indirect` from `serr`; nothing else changed. `go build ./...` and
+  `go vet ./...` there are clean.
 - **N-030** · raised `2026-1214-2125-relia-perf-phase4` · closed
   2026-12-17, `2026-1217-1353-relia-perf-complete` — tagged `v0.9.0` (one-line
   annotation, as before) and published a GitHub release, now Latest, with the

@@ -7,7 +7,7 @@ require (
 	github.com/traefik/yaegi v0.16.2-0.20260209085605-fcb76d1ece0c
 )
 
-require github.com/rohanthewiz/serr v1.3.0 // indirect
+require github.com/rohanthewiz/serr v1.3.0
 
 // The playground always runs against the element checkout it lives in.
 replace github.com/rohanthewiz/element => ../..
