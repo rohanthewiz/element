@@ -40,10 +40,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
 
 ## Open
 
-- **N-005** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · value low
-  Playground: editor gutter markers from the runner's `{line, col}` error
-  position. The position is already returned (`main_js.go` sets `line`/`col`);
-  nothing in `index.html` marks it yet.
 - **N-008** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · value low
   Tutorial: a forms lesson (`FormField`, `SelectField`, …). Today the `uikit`
   lesson only names the form controls in a bullet.
@@ -112,6 +108,16 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-005** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
+  2026-12-17, `SESSDOC` — the editor has no gutter, so the marker is a band
+  behind the error line with a red left edge (`eleHi.errorMark` in
+  `highlight.js`), used by the playground and tutorial editors. It is placed
+  from the textarea's padding and line height, follows scrolling, and is
+  cleared by typing or by a clean run. It is a separate element, so the
+  overlay's text invariant is untouched; it marks the line only, not the
+  column. Headless Chrome: on an error at 6:14 the band is placed within 0.5px
+  of line 6; typing, a clean run and a lesson reset clear it; no page errors;
+  checked in a screenshot.
 - **N-006** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
   2026-12-17, `SESSDOC` — a **share** button writes `#z=<deflate-raw +
   base64url source>` (`#src=` uncompressed fallback) and copies the link.

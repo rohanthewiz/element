@@ -1133,6 +1133,7 @@ function init(opts) {
 
   const hlOn = () => !document.body.classList.contains('nohl');
   const repaint = eleHi.editor(ta, hlCode, hlOn);
+  const markErr = eleHi.errorMark(ta);
 
   // html / preview toggle on the lesson output pane
   let view = store.read('go-ele-tut-view', 'html');
@@ -1207,6 +1208,7 @@ function init(opts) {
     const seq = ++runSeq;
     eleRun.run(ta.value).then(r => {
       if (seq !== runSeq || LESSONS[cur] !== l) return;
+      markErr(r.error !== undefined ? r.line : 0);
       if (r.error !== undefined) {
         errEl.textContent = (r.line ? 'line ' + r.line + ':' + r.col + ' — ' : '') + r.error
           + (r.stderr ? '\n' + r.stderr : '');

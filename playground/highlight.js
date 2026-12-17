@@ -246,7 +246,46 @@ function editor(ta, code, enabled) {
   return () => { paint(); sync(); };
 }
 
-const api = { go, html, css, escape: esc, editor };
+// errorMark puts a marker band behind one line of the textarea ta: the
+// runner's error position ({line, col}, 1-based) shown in the editor. It is
+// an element of its own, first in ta's .editor container, so it sits behind
+// both the transparent textarea and the highlight overlay and never touches
+// the overlay's text (whose textContent must stay identical to ta.value).
+// That also keeps it working with highlighting off.
+//
+// Position comes from the textarea's own metrics: padding-top plus
+// (line - 1) line heights, less the scroll offset, re-applied on scroll.
+// Long lines do not wrap (wrap="off"), so line N is always at that offset.
+// Only the line is marked: placing the column would need per-character
+// widths with tab stops, and the error text already names it.
+//
+// Returns set(line): a line number marks it, 0 (or anything not a line of
+// the current text) clears it. Typing clears it too: the line may have
+// moved, and the next run sets it again.
+function errorMark(ta) {
+  const band = document.createElement('div');
+  band.className = 'errline';
+  band.hidden = true;
+  ta.parentElement.insertBefore(band, ta.parentElement.firstChild);
+  let line = 0;
+  const place = () => {
+    if (!line) { band.hidden = true; return; }
+    const st = getComputedStyle(ta);
+    const lh = parseFloat(st.lineHeight);
+    band.style.top = (parseFloat(st.paddingTop) + (line - 1) * lh - ta.scrollTop) + 'px';
+    band.style.height = lh + 'px';
+    band.hidden = false;
+  };
+  ta.addEventListener('scroll', place);
+  ta.addEventListener('input', () => { line = 0; place(); });
+  return n => {
+    const lines = ta.value.split('\n').length;
+    line = Number.isInteger(n) && n >= 1 && n <= lines ? n : 0;
+    place();
+  };
+}
+
+const api = { go, html, css, escape: esc, editor, errorMark };
 if (typeof window !== 'undefined') window.eleHi = api;
 if (typeof module !== 'undefined') module.exports = api;
 })();

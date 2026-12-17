@@ -140,6 +140,12 @@
   }
   .editor textarea::selection { background: rgba(99,179,237,.28); }
   body.nohl .editor pre.hl { display: none; }
+  /* error line marker (eleHi.errorMark): behind the text, full width */
+  .editor .errline {
+    position: absolute; left: 0; right: 0; pointer-events: none;
+    background: var(--err-bg); box-shadow: inset 3px 0 0 var(--err-fg);
+  }
+  .editor .errline[hidden] { display: none; }
   body.nohl .editor textarea { color: var(--fg); }
 
   pre.out {
@@ -381,6 +387,7 @@ func main() {
   const hlOn = () => hlBox.checked;
   document.body.classList.toggle('nohl', !hlOn());
   const repaintSrc = eleHi.editor(src, $('srcHl'), hlOn);
+  const markSrc = eleHi.errorMark(src);
 
   // --- pretty toggle (display-only: raw html still feeds the preview) ---------
   const prettyBox = $('pretty');
@@ -542,6 +549,7 @@ func main() {
     const seq = ++runSeq;
     eleRun.run(src.value).then(r => {
       if (seq !== runSeq) return; // superseded by a newer run
+      markSrc(r.error !== undefined ? r.line : 0);
       if (r.error !== undefined) {
         errBox.textContent = (r.line ? 'line ' + r.line + ':' + r.col + ' — ' : '') + r.error
           + (r.stderr ? '\n' + r.stderr : '');
