@@ -4,6 +4,26 @@
 
 Improve **reliability** (eliminating panics, concurrency races, memory leaks, and ARIA/URL edge-case bugs) and **rendering performance** (eliminating ~80–95% of heap allocations on pooled renders and removing the single largest CPU bottleneck) across the `element` core library and `components/` package — with **no breaking changes to the public API** (one deliberate output change: `Pagination.BaseURL` stops going through `fmt`, see Phase 4) and full **yaegi WASM playground compatibility** (currently broken — see Phase 0).
 
+### Status: Complete (2026-12-17)
+
+All five phases are done (each has a "Done" note below with its own numbers and departures), every target in the baseline table is met, and the Verification Plan, manual items included, has been run on the final code. Shipping the Phase 4 release note with the next tag is tracked as N-030 in `ai_docs/todo/next-list.md`.
+
+**Final results against the original baselines.** The baselines were measured on an Apple M1 Pro, and so were these final numbers (`-count=6`, means), so they compare directly; the per-phase notes used an M3.
+
+| Benchmark | ns/op | B/op | allocs/op | Target allocs/op |
+|---|---:|---:|---:|---:|
+| `BenchmarkDivRenderPooled` | 425 → 192 | 448 → 96 | 7 → **1** | 1 ✓ |
+| `BenchmarkBuilderLargePagePooled` | 4,827 → 2,155 | 3,506 → 1,024 | 62 → **1** | 1 ✓ |
+| `BenchmarkComponent` | 861 → 375 | 672 → 160 | 13 → **1** | 1 ✓ |
+| `BenchmarkBuilderAllocation` | 742 → 380 | 728 → 480 | 13 → **5** | ≤ 5 ✓ |
+| `BenchmarkAttrValueNoQuote` | 308 → 207 | 520 → 368 | 7 → **4** | ≤ 4 ✓ |
+
+Same run, the benchmarks added by the plan: `PrettyHTML` 10.1 µs, 1 alloc; `TableRender` 19.9 µs, 15 allocs; `TableRenderHeaders` 2 allocs; `MultiCheckboxRender` 44 allocs (43 on the M3, a fixed per-render cost; allocations stay independent of the option count); `PaginationRender` 9 allocs.
+
+**`BuilderLargePagePooled` reached 1 by fixing the benchmark, not the library (N-021).** Phase 1 left it at 5 because `buildLargePage` passed its two `b.Meta(...)` to `R` unterminated, which boxes each Element and its attribute slice into an `any` (the case Phase 1 puts outside the target). The benchmark now terminates them with `.R()`, as CLAUDE.md recommends for void tags, so it measures the recommended usage. The unpooled `BuilderLargePage` went from 11 to 7 allocs for the same reason; its other 6 are `NewBuilder` plus buffer growth.
+
+**Final verification (2026-12-17, HEAD after Phase 4 plus the benchmark change):** `go vet ./...` is clean; `go test ./...` (headless-Chrome `TestMultiCheckbox_Browser` ran, not skipped) and `go test -race -short ./...` pass; the escape check (Verification step 2) prints nothing; every example builds. The playground check (step 5) last ran in Phase 4. No staged (non-test) source has changed since, so it was not repeated.
+
 ### Review Revisions (2026-12-14)
 
 The plan was reviewed against the code; these corrections are folded in below:
@@ -416,4 +436,11 @@ Rewrite `PrettyHTML(html string) string` keeping 100% compatibility with existin
 
 ### Manual Verification
 - Inspect benchmark deltas (`benchstat` or side-by-side table) in the walkthrough to confirm expected allocation and latency drops.
+  - **Done 2026-12-17:** each phase's note has its before/after table, and the Status section at the top compares the final code with the original baselines on the same CPU.
 - Inspect `DebugShow()` HTML & Markdown tab output to confirm deterministic sorting and clean Markdown rendering.
+  - **Done 2026-12-17.** A scratch program recorded every kind of concern: an unclosed tag, odd attribute counts (one with a `|` in a value), an unwrapped child containing `<script>alert(1)</script> a|b`, a child with a newline, and text on a void tag. Two consecutive `DebugShow()` calls returned byte-identical HTML. The terminal table, the HTML table and the Markdown tab list the same concerns in the same (key) order. Headless-Chrome screenshots of both tabs showed the following:
+    - The HTML view shows the script as text. The page has no raw `<script>alert` and two escaped copies (table and Markdown `<pre>`).
+    - The Markdown tab is plain Markdown with no `<svg>` or HTML. Pipes are escaped (`a\|b`) and the newline is collapsed, so every row stays one table row.
+    - Every location names the caller's file and line.
+
+    Cosmetic only, not raised: in the HTML view the closing `)` after the location's copy icon wraps onto its own line.

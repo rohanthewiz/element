@@ -341,8 +341,15 @@ func buildLargePage(b *Builder) {
 	b.Html().R(
 		b.Head().R(
 			b.Title().T("Benchmark Page"),
-			b.Meta("charset", "utf-8"),
-			b.Meta("name", "viewport", "content", "width=device-width"),
+			// Void tags are terminated with .R(), the recommended usage
+			// (CLAUDE.md), so the benchmark measures that path. Passing an
+			// unterminated Element to R boxes the 80-byte value into an `any`,
+			// and its attribute slice escapes with it: 2 heap allocs per <meta>
+			// here (5 allocs/op instead of 1). That cost is a documented
+			// property of the API, not a rendering cost, so it is kept out of
+			// the page benchmark.
+			b.Meta("charset", "utf-8").R(),
+			b.Meta("name", "viewport", "content", "width=device-width").R(),
 		),
 		b.Body().R(
 			b.Header().R(

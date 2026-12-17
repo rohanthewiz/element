@@ -68,10 +68,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   **`playground/wasm/go.mod`:** drop `// indirect` from
   `github.com/rohanthewiz/serr` (`runner/runner.go` imports it directly;
   `go mod tidy` makes this change).
-- **N-021** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value low
-  **`BuilderLargePagePooled`:** decide whether its `b.Meta(...)` children
-  should get `.R()`. That would measure the recommended usage (1 alloc) rather
-  than unterminated void tags (5).
 - **N-022** · raised `2026-1214-1153-relia-perf-phase0-phase1` · value low
   **`examples/form_example/contact_form.go`:** not gofmt-clean (pre-existing).
 - **N-024** · raised `2026-1214-1215-relia-perf-phase2` · value low
@@ -180,6 +176,11 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-021** · raised `2026-1214-1153-relia-perf-phase0-phase1` · closed
+  2026-12-17, `2026-1217-1353-relia-perf-complete` — `buildLargePage` now terminates its
+  `b.Meta(...)` children with `.R()` (the recommended usage), so
+  `BuilderLargePagePooled` measures 1 alloc, meeting the plan's target
+  (unpooled `BuilderLargePage`: 11 → 7). Comment in the benchmark explains why.
 - **N-016** · raised `2026-1214-1024-relia-perf-plan-review` · closed
   2026-12-14, `2026-1214-2125-relia-perf-phase4` — `relia-perf.md` Phase 4: Pagination (literal
   `BaseURL`, clamped page), Modal, RadioGroup, ProgressBar (no overflow on 32-
