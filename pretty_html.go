@@ -322,8 +322,9 @@ func isTagNameEnd(c byte) bool {
 //
 // Written with || rather than a tagless switch with a multi-expression case
 // ("case isASCIIAlpha(c), c == '!':"): the playground's yaegi tests only the
-// first expression of such a case, which made comments plain text there.
-// TestStagedSourcesAvoidYaegiPitfalls keeps the construct out.
+// first expression of such a case, which made comments plain text there
+// (traefik/yaegi#1789). TestStagedSourcesAvoidYaegiPitfalls keeps the
+// construct out.
 func isTagStart(s string, i int) bool {
 	if s[i] != '<' || i+1 >= len(s) {
 		return false

@@ -23,6 +23,9 @@ import (
 //     "switch { case a, b: }": yaegi tests only a. (A tagged switch,
 //     "switch x { case 1, 2: }", is fine.) Found in relia-perf Phase 3,
 //     where it made PrettyHTML print comments as text in the playground.
+//     Reported upstream as traefik/yaegi#1789 (present in v0.16.3; yaegi
+//     v2 is correct). This check can go once the playground pins a yaegi
+//     with the fix.
 func TestStagedSourcesAvoidYaegiPitfalls(t *testing.T) {
 	var files []string
 	for _, dir := range []string{".", "components"} {
