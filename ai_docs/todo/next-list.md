@@ -36,18 +36,27 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   section** (Closed, Non-goals, or one of the three).
 - **Open, Validate and Roadmap stay in ID order.**
 
-**Next ID:** N-036
+**Next ID:** N-037
 
 ## Open
 
-- **N-035** · raised `2026-1218-1337-n033-run-error-marks` · value low
-  **Run panics get no line mark.** A panic in user code comes back as
-  `interp.Panic` with only the panic value as its message (`boom`), and its
-  position is only in stderr, one line per frame, innermost first:
-  `3:16: panic: main.f(...)` then `6:2: panic: main.main(...)`. The error box
-  shows that trace, so the reader can find the line, but the editor band
-  stays off. Mark the innermost frame in the user's file, skipping library
-  frames (check what one inside element looks like first).
+- **N-036** · raised `2026-1218-1354-n035-panic-marks` · value low
+  **Panic marks are function-level until yaegi reports the line.** Since
+  N-035 a panic marks the `func` line of the function it panicked in,
+  because v0's trace gives each frame's entry, not the panic site
+  (traefik/yaegi#1266, open since 2021). Two triggers:
+  - A v0 bump that fixes #1266 makes `TestYaegiPanicTraceShowsFunctionEntry`
+    fail. Then mark the innermost user frame's own position, and drop
+    `exact line unknown` from the message. Check the frame *names* too. With
+    only #1266's one-character diff (`exec :=` → `exec =` in `runCfg`),
+    lines become right (`10:3`, `19:2`), but a panic in `element.Div` is
+    named `element.Figure`. `originalExecNode` matches nodes by closure code
+    pointer, which a #1266 comment also suspects.
+  - The move to v2 (N-034). Its trace is Go's own, with exact lines
+    (`main.f(...)` / `p7.go:10`), so `panicpos.go` is rewritten for that
+    format.
+
+  Adding the `element.Figure` finding to #1266 is the user's call.
 
 ## Validate
 
@@ -105,7 +114,10 @@ or Validate when it is next.
   native `vm.Load` + call takes ~70 ms (first 172 ms) against 15–30 ms for
   a v0 run. Trigger: a v2 release with #1787. The smaller step is a v0
   release with the #1789 fix: bump the pin and drop
-  `TestStagedSourcesAvoidYaegiPitfalls`.
+  `TestStagedSourcesAvoidYaegiPitfalls`. v2 also reports a panic's exact
+  lines in Go's trace format (checked 2026-12-18 with the v2.0.2 CLI), where
+  v0 gives only the function (N-035). The move rewrites
+  `runner/panicpos.go` for that format (N-036).
 
 ## Non-goals
 
@@ -132,6 +144,21 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-035** · raised `2026-1218-1337-n033-run-error-marks` · closed
+  2026-12-18, `2026-1218-1354-n035-panic-marks` — the premise was wrong:
+  yaegi's trace gives each frame's entry (its first expression), not where
+  the panic happened (traefik/yaegi#1266). So marking the innermost frame
+  would mark the wrong line. `runner.explainPanic` (`panicpos.go`) marks
+  the `func` line of the innermost user function, skipping library frames
+  (`src/github.com/rohanthewiz/element/builder_elements.go:163:20: panic:
+  github.com/rohanthewiz/element.Div(...)`), once the frame's name matches.
+  The message names the function: `boom (panicked in f; exact line
+  unknown)`, or `… (panicked in element.Div, called from main; …)`. The
+  trace's user frames are rewritten to the same lines. A source that calls
+  `recover` gets no mark, because a recovered panic's frames come first.
+  Pinned by runner tests (including a tripwire for #1266 and a no-`recover`
+  check on the staged sources), two `check.js` panics (native and wasm),
+  and headless Chrome.
 - **N-033** · raised `2026-1217-1754-n009-playground-gofmt` · closed
   2026-12-18, `2026-1218-1337-n033-run-error-marks` — yaegi returns a syntax error as go/parser's
   `scanner.ErrorList` (file `_.go`), so the fix reads the structured
