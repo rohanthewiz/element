@@ -33,6 +33,12 @@
 //             already be gofmt-clean, so formatting a starter, solution or
 //             example in the page never churns it.
 //
+//   errors    a few broken programs (inline in this file) through the
+//             native runner: each must fail at its expected line:col, with
+//             a message that does not repeat the position (the page prints
+//             "line L:C — message" and marks line L), and a syntax error
+//             must read the same from the run and from -fmt.
+//
 //   compiled  every program compiled with the Go toolchain against the same
 //             element checkout, and its stdout compared with the
 //             interpreter's html. This is what catches interpreter bugs
@@ -48,7 +54,9 @@
 //             plumbing, the symbols tables, 32-bit int differences).
 //             eleGo.fmt is held to the native -fmt output the same way, on
 //             each program and on a de-indented copy of it (so the check
-//             exercises real reformatting, not only fixed points).
+//             exercises real reformatting, not only fixed points). The
+//             errors phase's broken programs must fail in eleGo.run exactly
+//             as natively: same message, line and col.
 //
 // Normalisation before comparing (debug mode is the only nondeterminism):
 //   - debug ids are `<tag>-<8 base64url chars>` (`br-mh0LNdJf`, from
@@ -179,6 +187,40 @@ for (const p of programs) {
   ok(p.key);
 }
 
+// --------------------------------------------------------------- errors ----
+phase('errors (broken programs through the native runner)');
+// Inline rather than files: a .go file that does not parse would trip
+// `gofmt -l .` at the repo root, testdata/ or not.
+const BROKEN = [
+  { key: 'syntax-missing-paren', line: 6, col: 18, syntax: true,
+    src: 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("hi"\n}\n' },
+  { key: 'syntax-missing-operand', line: 5, col: 1, syntax: true,
+    src: 'package main\n\nfunc main() {\n\tx :=\n}\n' },
+  { key: 'type-mismatch', line: 4, col: 17,
+    src: 'package main\n\nfunc main() {\n\tvar s string = 1\n\t_ = s\n}\n' },
+];
+// A position left in the message: "6:18: …", or yaegi's "_.go:6:18: …".
+const POSITIONED = /^(\S*\.go:)?\d+:\d+: /;
+const errKey = (r) => `error ${r.line}:${r.col} ${r.error}`;
+const brokenNative = new Map(); // key -> runner result, for the wasm phase
+for (const b of BROKEN) {
+  const r = spawnSync(runnerBin, [], { input: b.src, encoding: 'utf8' });
+  let res;
+  try { res = JSON.parse(r.stdout); } catch { fail(b.key, `runner printed no JSON (exit ${r.status}): ${r.stderr}`); continue; }
+  brokenNative.set(b.key, res);
+  if (!res.error) { fail(b.key, 'ran without an error'); continue; }
+  // The editor marks res.line; the page prints "line L:C — <error>".
+  if (res.line !== b.line || res.col !== b.col) { fail(b.key, `position ${res.line}:${res.col}, want ${b.line}:${b.col} (${res.error})`); continue; }
+  if (POSITIONED.test(res.error)) { fail(b.key, `message repeats the position: ${res.error}`); continue; }
+  // The run and the fmt button parse the same text: a syntax error must
+  // mark the same line with the same words from both (N-033).
+  if (b.syntax) {
+    const f = nativeFmt(b.src);
+    if (errKey(f) !== errKey(res)) { fail(b.key, `run and fmt disagree\n       run ${errKey(res)}\n       fmt ${errKey(f)}`); continue; }
+  }
+  ok(b.key);
+}
+
 // ------------------------------------------------------------- compiled ----
 phase('compiled (go build vs yaegi)');
 const buildRoot = path.join(WASM_MOD, '.check');
@@ -238,6 +280,16 @@ async function wasmPhase() {
       if (a !== b) { bad = true; fail(p.key, `wasm ${field} differs from native (want = native)\n       ${firstDiff(a, b)}`); }
     }
     if (!bad) ok(p.key);
+  }
+
+  // The broken programs' errors, positions included, against the native
+  // runner's (the errors phase already held those to their expectations).
+  for (const b of BROKEN) {
+    const want = brokenNative.get(b.key);
+    if (!want || !want.error) continue; // already reported by the errors phase
+    const got = globalThis.eleGo.run(b.src);
+    if (errKey(got) !== errKey(want)) fail(b.key, `wasm error differs from native\n       want ${errKey(want)}\n       got  ${errKey(got)}`);
+    else ok(`${b.key} (wasm)`);
   }
 
   // eleGo.fmt against the native -fmt, on the program as shipped and on a

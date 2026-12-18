@@ -52,7 +52,9 @@ generics, components package, debug mode and all.
 
 In either editor (playground or tutorial bench):
 
-- **Cmd/Ctrl+Enter** runs now (edits also run on a short debounce).
+- **Cmd/Ctrl+Enter** runs now (edits also run on a short debounce). A run
+  that fails at a known position (a syntax or type error) marks that line
+  and prints `line L:C — message`.
 - **Cmd/Ctrl+S** gofmts the visible editor and runs, from anywhere in the
   page (the browser's Save Page is suppressed). The **fmt** buttons do the
   same. A format is one undo step, and the caret stays on the same code. A
@@ -103,9 +105,14 @@ in `check/testdata/extras/` (every component, `PrettyHTML` edge cases, escaping)
   produce wrong HTML rather than an error.
 - **gofmt**: every program must already be gofmt-clean (the native runner's
   `-fmt` returns it unchanged), so pressing fmt never churns shipped code.
+- **errors**: a few broken programs, inline in `check.js` (a `.go` file
+  that does not parse would trip `gofmt -l .`). Each must fail at its
+  expected `line:col` with a message that does not repeat the position, and
+  a syntax error must read the same from a run and from `-fmt`.
 - **wasm**: `ele.wasm` loaded in Node through `wasm_exec.js`, with `html` and
   `pretty` compared with the native runner's, and `eleGo.fmt` compared with
-  `-fmt` on each program and on a de-indented copy of it.
+  `-fmt` on each program and on a de-indented copy of it. The broken
+  programs must fail in `eleGo.run` exactly as natively.
 
 Debug ids (`br-mh0LNdJf`) are masked, and so are debug-report locations
 when compiled output is compared with interpreted output. Needs Go and Node 18+,

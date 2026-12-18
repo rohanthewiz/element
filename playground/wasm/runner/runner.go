@@ -11,7 +11,9 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"errors"
 	"fmt"
+	"go/scanner"
 	"io/fs"
 	"strconv"
 	"strings"
@@ -221,27 +223,81 @@ func Run(ctx context.Context, src string) Result {
 		Err:    err,
 	}
 	if err != nil {
-		res.Line, res.Col = errPosition(err.Error())
+		// The position moves out of the message into Line/Col: the page
+		// prints "line L:C — message" and marks line L in the editor.
+		res.Err, res.Line, res.Col = splitErrPosition(err, interp.DefaultSourceName)
 	}
 	return res
 }
 
-// errPosition extracts a leading "line:col:" position from a yaegi error
-// message. Errors pointing inside library sources ("src/github.com/...")
-// carry no user position.
-func errPosition(msg string) (line, col int) {
-	head, _, ok := strings.Cut(msg, ": ")
+// splitErrPosition separates err's position in the user's source from its
+// message, so the page can print "line L:C — message" (not "line 4:17 —
+// 4:17: …") and mark line L. Without a position in the user's source, err
+// comes back unchanged with 0, 0. Run and Format share it, so a syntax error
+// reads the same, and marks the same line, from the run and the fmt button.
+//
+// userFile is the name the parser gave the user's source: yaegi parses it as
+// interp.DefaultSourceName ("_.go"), go/format with no name ("").
+//
+// Errors arrive in two shapes:
+//
+//	scanner.ErrorList  syntax errors, from go/format and from yaegi, which
+//	                   returns go/parser's list as is. Its Error() reads
+//	                   "_.go:6:18: missing ',' … (and 1 more errors)"; the
+//	                   positions are structured, so no text is parsed.
+//	plain text         yaegi's own errors (type checks, cfgError):
+//	                   "4:17: cannot convert 1 to string". yaegi trims "_.go:"
+//	                   from these itself (interp/cfg.go); errPosition's caller
+//	                   still accepts it, in case an error escapes that trim.
+//
+// An error inside a library source (src/github.com/rohanthewiz/element/…)
+// keeps its whole message and gets no position: that line is not in the
+// user's editor, and marking the same number there would point at the wrong
+// code. Only the user's own file name is ever stripped, never any "<file>:".
+func splitErrPosition(err error, userFile string) (out error, line, col int) {
+	var list scanner.ErrorList
+	if errors.As(err, &list) && len(list) > 0 {
+		// go/parser sorts the list by position; the first entry is the one
+		// worth pointing at (the rest are usually fallout from it).
+		first := list[0]
+		if first.Pos.Filename != userFile || first.Pos.Line < 1 {
+			return err, 0, 0
+		}
+		msg := first.Msg
+		if n := len(list) - 1; n > 0 {
+			msg += fmt.Sprintf(" (and %d more)", n)
+		}
+		return errors.New(msg), first.Pos.Line, first.Pos.Column
+	}
+
+	text := err.Error()
+	if userFile != "" {
+		text = strings.TrimPrefix(text, userFile+":")
+	}
+	line, col, msg := errPosition(text)
+	if line == 0 {
+		return err, 0, 0
+	}
+	return errors.New(msg), line, col
+}
+
+// errPosition extracts a leading "line:col: " position from an error message
+// and returns the message after it. Anything else in front of the numbers (a
+// library path such as "src/github.com/...:12:3: ") fails the parse, so
+// such errors carry no user position.
+func errPosition(text string) (line, col int, msg string) {
+	head, rest, ok := strings.Cut(text, ": ")
 	if !ok {
-		return 0, 0
+		return 0, 0, text
 	}
 	l, c, ok := strings.Cut(head, ":")
 	if !ok {
-		return 0, 0
+		return 0, 0, text
 	}
 	ln, err1 := strconv.Atoi(l)
 	cn, err2 := strconv.Atoi(c)
 	if err1 != nil || err2 != nil || ln < 1 || cn < 1 {
-		return 0, 0
+		return 0, 0, text
 	}
-	return ln, cn
+	return ln, cn, rest
 }

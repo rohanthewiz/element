@@ -1,10 +1,7 @@
 package runner
 
 import (
-	"errors"
-	"fmt"
 	"go/format"
-	"go/scanner"
 )
 
 // FormatResult is the outcome of gofmt-formatting one user program.
@@ -32,26 +29,17 @@ type FormatResult struct {
 func Format(src string) FormatResult {
 	out, err := format.Source([]byte(src))
 	if err != nil {
-		res := FormatResult{Err: err}
 		// Parse failures come back as a scanner.ErrorList sorted by
-		// position; the first entry is the one worth pointing at (the
-		// rest are usually fallout from it). The filename is empty, so
-		// Pos.Line/Column are positions in src itself.
+		// position. go/format parses src with an empty filename, so
+		// Pos.Line/Column are positions in src itself, and "" is the
+		// user's file for splitErrPosition, which Run shares: a syntax
+		// error reads the same from the run and from the fmt button.
 		//
 		// The message drops the "line:col: " prefix ErrorList.Error()
 		// would carry: the page prints the position from Line/Col itself,
 		// and keeping both read "line 4:13 — 4:13: missing ','".
-		var list scanner.ErrorList
-		if errors.As(err, &list) && len(list) > 0 {
-			res.Line, res.Col = list[0].Pos.Line, list[0].Pos.Column
-			msg := list[0].Msg
-			if n := len(list) - 1; n > 0 {
-				msg += fmt.Sprintf(" (and %d more)", n)
-			}
-			res.Err = errors.New(msg)
-		} else {
-			res.Line, res.Col = errPosition(err.Error())
-		}
+		res := FormatResult{}
+		res.Err, res.Line, res.Col = splitErrPosition(err, "")
 		return res
 	}
 	return FormatResult{Src: string(out)}
