@@ -36,17 +36,10 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   section** (Closed, Non-goals, or one of the three).
 - **Open, Validate and Roadmap stay in ID order.**
 
-**Next ID:** N-034
+**Next ID:** N-035
 
 ## Open
 
-- **N-028** · raised `2026-1214-1434-relia-perf-phase3` · value low
-  **Report the yaegi switch bug upstream:** in a tagless switch, yaegi tests
-  only the first expression of a multi-expression case
-  (`switch { case a, b: }` with `b` true and `a` false takes no branch).
-  Minimal repro written this session (tagged `switch x { case 1, 2: }` is
-  fine). `TestStagedSourcesAvoidYaegiPitfalls` keeps the construct out of the
-  staged sources meanwhile.
 - **N-033** · raised `2026-1217-1754-n009-playground-gofmt` · value medium
   **Run syntax errors get no line mark.** yaegi reports parse errors as
   `_.go:4:13: …`, and `runner.errPosition` only parses a leading `line:col:`,
@@ -54,6 +47,15 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   (N-005) stays off: only type/run errors are marked. Strip an optional
   `<file>:` prefix (and show the message without the duplicated position).
   `fmt` already marks syntax errors (N-009), so the two disagree today.
+- **N-034** · raised `2026-1217-1947-n028-yaegi-switch-upstream` · value low
+  **Try yaegi v2 for the playground.** v2.0.2 reuses go/parser and
+  go/types and runs a bytecode VM. It runs the switch from traefik/yaegi#1789
+  correctly, and it may also run what `elementCompat` refuses today
+  (`//go:embed`, `clear`, `min`, `max`). Not checked yet: whether
+  `github.com/traefik/yaegi/v2/vm` builds for `js/wasm`, the size cost (it
+  embeds stdlib types, about 0.9 MB compressed per platform), and the API
+  (no `interp` package). It is marked experimental upstream. Until then, a
+  v0 release with the #1789 fix would also do.
 
 ## Validate
 
@@ -115,6 +117,15 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-028** · raised `2026-1214-1434-relia-perf-phase3` · closed
+  2026-12-17, `2026-1217-1947-n028-yaegi-switch-upstream` — filed as
+  traefik/yaegi#1789, with a fix to `interp/cfg.go` and a `_test/switch41.go`
+  regression test. The bug is still in v0.16.3 (= `master`): `switchIfStmt`
+  wiring uses only `c.child[0]` as a clause's condition, so it can also run
+  the *wrong* clause, not only `default`. Not affected: tagged switches and
+  `switch true { case a, b: }`. yaegi v2.0.2 (the experimental rewrite) is
+  correct. Keep `TestStagedSourcesAvoidYaegiPitfalls` until the playground
+  pins a yaegi that has the fix (see N-034).
 - **N-009** · raised `2026-0706-1357-playground-yaegi-wasm-tutorial` · closed
   2026-12-17, `2026-1217-1754-n009-playground-gofmt` — the size cost was small: yaegi already links
   go/scanner, go/parser and go/ast, so `go/format` adds only go/printer +
