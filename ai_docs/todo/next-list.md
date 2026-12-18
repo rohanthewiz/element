@@ -95,7 +95,7 @@ or Validate when it is next.
 - **N-001** · declined `2026-0701-2033-perf-low-hanging-fruit` — Pointer
   receivers for `Element` (it is passed by value into `R()`/`T()` etc.). It
   would change the API feel, and Phase 1 cut the copy cost instead (144 → 80 B).
-- **N-012** · declined `SESSDOC` — an escaped-attribute API (a `TE` for
+- **N-012** · declined `2026-1217-1904-n012-attribute-escaping-affordance` — an escaped-attribute API (a `TE` for
   attributes). The trigger did fire, for fidelity rather than safety: the
   browser decodes entities in attribute values, so data such as
   `Tom &amp; Jerry` arrives as `Tom & Jerry` (checked in headless Chrome), and
