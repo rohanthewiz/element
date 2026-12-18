@@ -109,6 +109,13 @@ b.P().R(
 
 - There is deliberately no `FE()`. Escaping a format call is ambiguous -- the template, or the arguments? -- so format with `fmt.Sprintf()` and hand the result to `TE()`.
 - Attribute values: Element escapes the double quote, the one character that can end a quoted attribute, so a dynamic attribute value cannot break out of it. Element does not judge the value itself -- a `javascript:` URL in an `href` is still yours to check.
+- Attribute values that hold data: wrap them in `html.EscapeString`, the attribute counterpart of `TE()`. Element leaves `&` alone, so an entity you write on purpose (`&#39;`) keeps working, but the browser decodes entities in attribute values. Data that happens to contain one therefore changes on the way: a form value of `Tom &amp; Jerry`, shown again, comes back as `Tom & Jerry`.
+
+```go
+b.Input("type", "text", "name", "q", "value", html.EscapeString(query)).R()
+```
+
+Nothing is escaped twice (the escaped value has no double quote left for Element to escape), and `html.EscapeString` returns its argument without allocating when there is nothing to escape. There is no Element helper for this, since it would only be `html.EscapeString` under another name.
 
 ## Examples
 

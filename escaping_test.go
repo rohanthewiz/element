@@ -77,6 +77,46 @@ func TestPreEscapedAttributeValuesAreNotDoubleEncoded(t *testing.T) {
 	}
 }
 
+// html.EscapeString on the value is the attribute counterpart of TE (see
+// writeAttrValue). This pins both why it is needed and that it works.
+// html.UnescapeString stands in for the browser's decoding of an attribute
+// value. The two agree on every character reference ended by ";", which is all
+// this test uses. The browser also leaves an unterminated reference followed by
+// "=" or an alphanumeric alone (old query strings like "?a=1&copy=2"), but
+// nothing here depends on that.
+func TestHTMLEscapedAttributeValueSurvivesDecoding(t *testing.T) {
+	const data = `Tom &amp; Jerry, a &lt; b, &copy; "quoted"`
+
+	// decoded renders v as the only attribute of a div and returns what the
+	// parser would hand to the DOM as its value.
+	decoded := func(v string) string {
+		t.Helper()
+		b := NewBuilder()
+		b.Div("data-x", v).R()
+		got := b.String()
+
+		const pre, post = `<div data-x="`, `"></div>`
+		if !strings.HasPrefix(got, pre) || !strings.HasSuffix(got, post) {
+			t.Fatalf("rendered %s, want a single data-x attribute", got)
+		}
+		return html.UnescapeString(got[len(pre) : len(got)-len(post)])
+	}
+
+	// Quote escaping alone keeps the value inside its attribute (the quotes come
+	// back as quotes), but the entities that were part of the data are decoded.
+	// This is the gap html.EscapeString fills.
+	const lossy = `Tom & Jerry, a < b, © "quoted"`
+	if got := decoded(data); got != lossy {
+		t.Errorf("raw value decoded to %q, want %q", got, lossy)
+	}
+
+	// Escaped first, the data comes back exactly. The quotes are not encoded
+	// twice: html.EscapeString leaves none for writeAttrValue to find.
+	if got := decoded(html.EscapeString(data)); got != data {
+		t.Errorf("html.EscapeString'd value decoded to %q, want %q", got, data)
+	}
+}
+
 // T must keep writing verbatim. This is not a style preference — inlining a
 // stylesheet or a script depends on it, and those break silently and completely
 // if T ever starts escaping.

@@ -204,6 +204,25 @@ func (el Element) HasAttribute(key, value string) bool {
 // applying it stays correct under this change: an already escaped value has no
 // double quotes left for this function to find.
 //
+// When to want it: escaping the quote keeps a value inside its attribute, but
+// it does not keep the value intact. The browser decodes character references
+// in attribute values, so data that merely contains one changes on the way:
+// "Tom &amp; Jerry" reaches the DOM as "Tom & Jerry", "a &lt; b" as "a < b",
+// "&copy;" as "©". A value the program wrote means what its author typed,
+// entities included; a value from outside (a form being shown again, a
+// database field) does not, so wrap it:
+//
+//	b.Input("type", "text", "name", "q", "value", html.EscapeString(query)).R()
+//
+// That is the attribute counterpart of TE, and it is deliberately not a library
+// function. Attributes arrive as plain ...string pairs, so an "escaped
+// attribute" helper could only be a string-to-string function, which is
+// html.EscapeString under a second name. Escaping at write time instead would
+// need a per-value flag the pairs cannot carry without a key-naming convention
+// or a second, typed attribute API. html.EscapeString needs neither, composes
+// with this function as above, and costs nothing when there is nothing to
+// escape: it returns its argument without allocating.
+//
 // The fast path matters — this runs for every attribute of every element, and
 // almost no value contains a quote — so a value needing no work is written
 // straight through after a single scan, with no allocation.
@@ -339,6 +358,10 @@ func (el Element) T(texts ...string) (x any) {
 // API that guesses would be worse than one that makes the intent explicit.
 //
 //	b.Td().TE(fmt.Sprintf("%s (%s)", name, email))
+//
+// TE covers element content only. Attribute values get one escape of their own,
+// the double quote (see writeAttrValue); wrap an attribute value that holds data
+// in html.EscapeString so it reaches the page unchanged.
 func (el Element) TE(texts ...string) (x any) {
 	if el.sb != nil {
 		for _, t := range texts {

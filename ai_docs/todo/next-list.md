@@ -40,10 +40,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
 
 ## Open
 
-- **N-012** · raised `2026-0817-1155-attribute-value-escaping-and-TE` · value low
-  **`TE` does not help attributes.** There is no escaped-attribute affordance;
-  callers use `html.EscapeString`. Revisit only if the quote-only escaping
-  proves insufficient.
 - **N-028** · raised `2026-1214-1434-relia-perf-phase3` · value low
   **Report the yaegi switch bug upstream:** in a tagless switch, yaegi tests
   only the first expression of a multi-expression case
@@ -79,7 +75,11 @@ or Validate when it is next.
   alert messages, …) is written unescaped; only `MultiCheckbox` escapes.
   Escape-by-default for data-driven fields was deliberately deferred as worth a
   dedicated decision. Core `T` stays raw (`2026-0817`), but that decision did
-  not cover components.
+  not cover components. The form components' `Value`s share the gap (found
+  in N-012): `TextAreaField.Value` is written raw as content (a `</textarea>`
+  in it ends the element), and the rest (`FormField`, `CheckboxField`, select
+  and radio options) get only the core quote escaping, so entity-like data
+  such as `a &amp; b` does not round-trip. `MultiCheckbox` escapes its own.
 - **N-011** · raised `2026-0706-1835-go-learn worker runner backport` · value low
   Extract the web-worker runner shared by the playgrounds (copied per repo;
   globals and payloads differ slightly). The doc's trigger, a third
@@ -95,6 +95,18 @@ or Validate when it is next.
 - **N-001** · declined `2026-0701-2033-perf-low-hanging-fruit` — Pointer
   receivers for `Element` (it is passed by value into `R()`/`T()` etc.). It
   would change the API feel, and Phase 1 cut the copy cost instead (144 → 80 B).
+- **N-012** · declined `SESSDOC` — an escaped-attribute API (a `TE` for
+  attributes). The trigger did fire, for fidelity rather than safety: the
+  browser decodes entities in attribute values, so data such as
+  `Tom &amp; Jerry` arrives as `Tom & Jerry` (checked in headless Chrome), and
+  `MultiCheckbox` already wrapped its values to avoid this. The fix is
+  `html.EscapeString` on the value, and a library helper could only be that
+  function renamed, because the `...string` pairs cannot carry a per-value
+  flag. It composes with the quote escaping and allocates nothing when there
+  is nothing to escape (measured). Now documented in `writeAttrValue`, `TE`,
+  the README, ARCHITECTURE and the tutorial, whose attributes tip still said
+  there was no attribute escaping and whose text tip never mentioned `TE`.
+  Pinned by `TestHTMLEscapedAttributeValueSurvivesDecoding`.
 - **N-013** · declined `2026-0817-1155-attribute-value-escaping-and-TE` —
   Encoding `&` in attribute values. Deliberate, and documented in
   `writeAttrValue`, so as not to double-encode callers' entities.

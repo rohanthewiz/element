@@ -103,7 +103,7 @@ func main() {
 
 b.DivClass("card wide", "id", "c1").R(...)
 // <div class="card wide" id="c1">...`),
-`<div class="tip">There is no attribute escaping or validation — element writes exactly what you pass. That is a feature (speed, control) and a responsibility: quote-free strings only.</div>`,
+`<div class="tip">element escapes one character in attribute values, the double quote (as <code>&amp;#34;</code>), so a value can never end its attribute and add new ones. Everything else is written as you pass it, with no validation. For a value that holds data rather than your own text, also wrap it in <code>html.EscapeString</code>: the browser decodes entities in attribute values, so a typed <code>Tom &amp;amp; Jerry</code> would otherwise come back as <code>Tom &amp; Jerry</code>.</div>`,
   ],
   code: `package main
 
@@ -224,7 +224,7 @@ func main() {
     b.T(", obviously."),
 )`),
     code(`<p>The answer is <strong>42</strong>, obviously.</p>`, 'html'),
-`<div class="tip"><strong>element does not escape text.</strong> What you pass is what ships — ideal for trusted content and pre-rendered fragments. For user-supplied strings in real applications, escape first (e.g. <code>html.EscapeString</code> from the Go stdlib).</div>`,
+`<div class="tip"><strong><code>T</code> and <code>F</code> do not escape.</strong> What you pass is what ships — ideal for your own strings and pre-rendered fragments. For text that came from outside the program (a database, a form, an API), use <code>TE</code>: it is <code>T</code> with HTML escaping, as <code>el.TE(…)</code> or <code>b.TE(…)</code>. To escape a formatted string, call <code>TE(fmt.Sprintf(…))</code>.</div>`,
   ],
   code: `package main
 
@@ -806,7 +806,7 @@ func main() {
     HelpText: "We never share it.",
 }`),
 `<p><code>ID</code> overrides the id taken from <code>Name</code>. <code>HelpText</code> is linked to the control by <code>aria-describedby</code>. Set <code>Error</code> to show a validation message: the wrapper gains <code>has-error</code> and the input <code>aria-invalid="true"</code>. <code>Attrs</code> passes extra attribute pairs to the control (<code>"autocomplete", "off"</code>). <code>Selected</code> picks an option by value in <code>SelectField</code> and <code>RadioGroup</code>.</p>
-<div class="tip">Labels, help and error text are written like <code>T()</code>, without escaping: give them your own strings. Attribute values such as <code>Value</code> are quoted safely.</div>`,
+<div class="tip">Labels, help and error text are written like <code>T()</code>, without escaping: give them your own strings. Values are not fully escaped either. <code>TextAreaField</code>'s <code>Value</code> is the textarea's content, and the others are attributes, where only the double quote is escaped. When a value is user data, such as a form being shown again, pass it through <code>html.EscapeString</code>.</div>`,
   ],
   code: `package main
 

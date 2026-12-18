@@ -205,6 +205,15 @@ This pattern prevents unclosed tags and provides clear semantics.
 through `TE` (`html.EscapeString` on each argument). `TE` is a separate method rather
 than a change to `T` so that apps which inline markup through `T` keep working.
 
+Attribute values are the one place Element escapes on its own, and only the double
+quote (`writeAttrValue`): enough that no value can end its attribute, not enough for
+data to survive unchanged, because the browser decodes entities in attribute values
+(`Tom &amp; Jerry` arrives as `Tom & Jerry`). The attribute counterpart of `TE` is
+`html.EscapeString` on the value, by the caller. Element has no helper for it: the
+attribute API is plain `...string` pairs, so a helper could only be `html.EscapeString`
+renamed, and it already composes with the quote escaping and allocates nothing when
+there is nothing to escape.
+
 ---
 
 ## Debug System
