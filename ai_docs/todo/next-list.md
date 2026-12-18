@@ -84,7 +84,7 @@ or Validate when it is next.
   copying; only worth it if unpooled builders matter.
 - **N-034** · raised `2026-1217-1947-n028-yaegi-switch-upstream` · value low
   **Move the playground to yaegi v2 once it runs in a browser.** Tried
-  2026-12-18 (`2026-1218-1134-n034-yaegi-v2-trial`). Natively, v2.0.2 runs
+  2026-12-18 (`2026-1218-1135-n034-yaegi-v2-trial`). Natively, v2.0.2 runs
   all 41 playground programs (snippets, lesson starters and solutions,
   extras) byte for byte like compiled Go, from element's unmodified
   sources: no `elementCompat`, no min/max shim, and debug reports get real
