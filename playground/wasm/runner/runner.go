@@ -187,8 +187,11 @@ func containsBuiltin(data []byte) bool {
 
 // Result is the outcome of interpreting one user program.
 type Result struct {
-	Stdout string  // whatever the program printed — the playground treats it as HTML
-	Stderr string  // interpreter panic traces and any user writes to stderr
+	Stdout string // whatever the program printed — the playground treats it as HTML
+	// Interpreter panic traces (the playground's symbols have no os or log,
+	// so user code cannot write here). A user frame's position is its
+	// function's `func` keyword, not yaegi's (see panicpos.go).
+	Stderr string
 	Ms     float64 // wall-clock interpretation time in milliseconds
 	Err    error   // nil on success
 	// Best-effort position of Err within the user's source (1-based; 0 if unknown).
@@ -223,9 +226,17 @@ func Run(ctx context.Context, src string) Result {
 		Err:    err,
 	}
 	if err != nil {
-		// The position moves out of the message into Line/Col: the page
-		// prints "line L:C — message" and marks line L in the editor.
-		res.Err, res.Line, res.Col = splitErrPosition(err, interp.DefaultSourceName)
+		if _, ok := errors.AsType[interp.Panic](err); ok {
+			// A panic's message is only its value; its whereabouts are in
+			// the trace on stderr, which explainPanic reads (panicpos.go).
+			// It must not reach splitErrPosition: a value such as
+			// "4:17: bad" would read as a position.
+			res.Err, res.Line, res.Col, res.Stderr = explainPanic(err, src, res.Stderr, interp.DefaultSourceName)
+		} else {
+			// The position moves out of the message into Line/Col: the page
+			// prints "line L:C — message" and marks line L in the editor.
+			res.Err, res.Line, res.Col = splitErrPosition(err, interp.DefaultSourceName)
+		}
 	}
 	return res
 }

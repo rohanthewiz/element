@@ -54,7 +54,14 @@ In either editor (playground or tutorial bench):
 
 - **Cmd/Ctrl+Enter** runs now (edits also run on a short debounce). A run
   that fails at a known position (a syntax or type error) marks that line
-  and prints `line L:C — message`.
+  and prints `line L:C — message`. A panic marks the `func` line of the
+  function it panicked in, not the line: yaegi's trace gives only each
+  frame's first statement (traefik/yaegi#1266). The message names the
+  function (`boom (panicked in f; exact line unknown)`), or the library
+  function and the caller (`… (panicked in element.Div, called from main;
+  …)`), and the trace's own lines point at the same `func` lines. A program
+  that calls `recover` gets no mark: an earlier, recovered panic's frames
+  can come first in the trace.
 - **Cmd/Ctrl+S** gofmts the visible editor and runs, from anywhere in the
   page (the browser's Save Page is suppressed). The **fmt** buttons do the
   same. A format is one undo step, and the caret stays on the same code. A
@@ -108,11 +115,14 @@ in `check/testdata/extras/` (every component, `PrettyHTML` edge cases, escaping)
 - **errors**: a few broken programs, inline in `check.js` (a `.go` file
   that does not parse would trip `gofmt -l .`). Each must fail at its
   expected `line:col` with a message that does not repeat the position, and
-  a syntax error must read the same from a run and from `-fmt`.
+  a syntax error must read the same from a run and from `-fmt`. A panic
+  must mark its function's `func` line with the expected message (and
+  trace, unless it holds a library line).
 - **wasm**: `ele.wasm` loaded in Node through `wasm_exec.js`, with `html` and
   `pretty` compared with the native runner's, and `eleGo.fmt` compared with
   `-fmt` on each program and on a de-indented copy of it. The broken
-  programs must fail in `eleGo.run` exactly as natively.
+  programs must fail in `eleGo.run` exactly as natively (a panic's trace
+  included).
 
 Debug ids (`br-mh0LNdJf`) are masked, and so are debug-report locations
 when compiled output is compared with interpreted output. Needs Go and Node 18+,

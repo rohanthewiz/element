@@ -37,7 +37,9 @@
 //             native runner: each must fail at its expected line:col, with
 //             a message that does not repeat the position (the page prints
 //             "line L:C — message" and marks line L), and a syntax error
-//             must read the same from the run and from -fmt.
+//             must read the same from the run and from -fmt. A panic must
+//             mark its function's `func` line, with the expected message
+//             and (where it holds no library line) trace.
 //
 //   compiled  every program compiled with the Go toolchain against the same
 //             element checkout, and its stdout compared with the
@@ -56,7 +58,8 @@
 //             each program and on a de-indented copy of it (so the check
 //             exercises real reformatting, not only fixed points). The
 //             errors phase's broken programs must fail in eleGo.run exactly
-//             as natively: same message, line and col.
+//             as natively: same message, line and col (and trace, for a
+//             panic).
 //
 // Normalisation before comparing (debug mode is the only nondeterminism):
 //   - debug ids are `<tag>-<8 base64url chars>` (`br-mh0LNdJf`, from
@@ -198,6 +201,19 @@ const BROKEN = [
     src: 'package main\n\nfunc main() {\n\tx :=\n}\n' },
   { key: 'type-mismatch', line: 4, col: 17,
     src: 'package main\n\nfunc main() {\n\tvar s string = 1\n\t_ = s\n}\n' },
+  // Panics (N-035): yaegi's trace gives each frame's entry, not the line
+  // that panicked (traefik/yaegi#1266), so the runner marks the innermost
+  // user function's `func` line, skipping library frames, and moves the
+  // trace's user frames there too. f panics on line 6; its entry is 4:7.
+  { key: 'panic-in-function', line: 3, col: 1, panic: true,
+    msg: 'boom (panicked in f; exact line unknown)',
+    stderr: '3:1: panic: main.f(...)\n10:1: panic: main.main(...)\n',
+    src: 'package main\n\nfunc f(n int) {\n\tm := n + 1\n\tif m > 1 {\n\t\tpanic("boom")\n\t}\n}\n\nfunc main() {\n\tf(1)\n}\n' },
+  // A nil *Builder panics inside element.Div. The library frame's line is
+  // element's own, so this trace is held only to native = wasm.
+  { key: 'panic-in-element', line: 5, col: 1, panic: true,
+    msg: 'reflect: call of reflect.Value.Field on zero Value (panicked in element.Div, called from main; exact line unknown)',
+    src: 'package main\n\nimport "github.com/rohanthewiz/element"\n\nfunc main() {\n\tvar b *element.Builder\n\tb.Div().R()\n}\n' },
 ];
 // A position left in the message: "6:18: …", or yaegi's "_.go:6:18: …".
 const POSITIONED = /^(\S*\.go:)?\d+:\d+: /;
@@ -212,6 +228,8 @@ for (const b of BROKEN) {
   // The editor marks res.line; the page prints "line L:C — <error>".
   if (res.line !== b.line || res.col !== b.col) { fail(b.key, `position ${res.line}:${res.col}, want ${b.line}:${b.col} (${res.error})`); continue; }
   if (POSITIONED.test(res.error)) { fail(b.key, `message repeats the position: ${res.error}`); continue; }
+  if (b.msg !== undefined && res.error !== b.msg) { fail(b.key, `message ${JSON.stringify(res.error)}, want ${JSON.stringify(b.msg)}`); continue; }
+  if (b.stderr !== undefined && res.stderr !== b.stderr) { fail(b.key, `trace ${JSON.stringify(res.stderr)}, want ${JSON.stringify(b.stderr)}`); continue; }
   // The run and the fmt button parse the same text: a syntax error must
   // mark the same line with the same words from both (N-033).
   if (b.syntax) {
@@ -289,6 +307,8 @@ async function wasmPhase() {
     if (!want || !want.error) continue; // already reported by the errors phase
     const got = globalThis.eleGo.run(b.src);
     if (errKey(got) !== errKey(want)) fail(b.key, `wasm error differs from native\n       want ${errKey(want)}\n       got  ${errKey(got)}`);
+    // A panic's trace is shown under the message: it must match too.
+    else if (b.panic && got.stderr !== want.stderr) fail(b.key, `wasm trace differs from native\n       want ${JSON.stringify(want.stderr)}\n       got  ${JSON.stringify(got.stderr)}`);
     else ok(`${b.key} (wasm)`);
   }
 
