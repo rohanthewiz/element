@@ -47,15 +47,6 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   (N-005) stays off: only type/run errors are marked. Strip an optional
   `<file>:` prefix (and show the message without the duplicated position).
   `fmt` already marks syntax errors (N-009), so the two disagree today.
-- **N-034** · raised `2026-1217-1947-n028-yaegi-switch-upstream` · value low
-  **Try yaegi v2 for the playground.** v2.0.2 reuses go/parser and
-  go/types and runs a bytecode VM. It runs the switch from traefik/yaegi#1789
-  correctly, and it may also run what `elementCompat` refuses today
-  (`//go:embed`, `clear`, `min`, `max`). Not checked yet: whether
-  `github.com/traefik/yaegi/v2/vm` builds for `js/wasm`, the size cost (it
-  embeds stdlib types, about 0.9 MB compressed per platform), and the API
-  (no `interp` package). It is marked experimental upstream. Until then, a
-  v0 release with the #1789 fix would also do.
 
 ## Validate
 
@@ -91,6 +82,29 @@ or Validate when it is next.
   *Optional idea:* `NewBuilder` at 3 allocs by giving the buffer an initial
   array inside the Builder. This trades +256 B per Builder and needs care with
   copying; only worth it if unpooled builders matter.
+- **N-034** · raised `2026-1217-1947-n028-yaegi-switch-upstream` · value low
+  **Move the playground to yaegi v2 once it runs in a browser.** Tried
+  2026-12-18 (`2026-1218-1134-n034-yaegi-v2-trial`). Natively, v2.0.2 runs
+  all 41 playground programs (snippets, lesson starters and solutions,
+  extras) byte for byte like compiled Go, from element's unmodified
+  sources: no `elementCompat`, no min/max shim, and debug reports get real
+  creation locations (`main.main (main.go:14)`). User code also gets
+  `min`/`max`/`clear`, `iter`, the #1789 switch and generic inference
+  right, which v0 does not.
+  It cannot run in the page yet: (1) it has no stdlib types for js/wasm, so
+  `vm.Load` and `vm.NewSession` refuse at run time (traefik/yaegi#1787: open,
+  with a working patch from another browser playground); (2) its loader
+  reads only the real disk (`os.OpenRoot`, `os.Stat`), so the embedded
+  sources would need an in-memory `fs` behind `wasm_exec.js`; (3)
+  `vm.RunMain` shells out to `go list`, a `Session` imports only the stdlib
+  (#1768), and `vm.Load` calls a package's exported functions, so
+  `package main` needs an adapter; (4) native-to-interpreted callbacks are
+  ~85× slower on wasm (#1786). Cost today: 66.7 MB raw / 11.3 MB gzipped
+  against 13.7 / 3.2 MB, before the js types data (~0.9 MB gz). A warm
+  native `vm.Load` + call takes ~70 ms (first 172 ms) against 15–30 ms for
+  a v0 run. Trigger: a v2 release with #1787. The smaller step is a v0
+  release with the #1789 fix: bump the pin and drop
+  `TestStagedSourcesAvoidYaegiPitfalls`.
 
 ## Non-goals
 

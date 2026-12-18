@@ -123,6 +123,23 @@ repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 - yaegi is pinned past v0.16.1 (a named-return bug there zeroed every
   `element.New` result); the pin is in `wasm/go.mod`.
 - The Go 1.21+ builtins `min`, `max`, `clear` are unavailable in user code.
+- Two forms run silently wrong or fail where compiled Go is fine:
+  - A tagless switch with several expressions in one case
+    (`switch { case a, b: … }`) skips that case whenever its first
+    expression is false, and goes on to the next case or `default`
+    ([traefik/yaegi#1789](https://github.com/traefik/yaegi/issues/1789),
+    open). Write `case a || b:`.
+  - A type parameter that only a function argument fixes is not inferred:
+    with `func mapOf[T, U any](s []T, f func(T) U) []U`, `mapOf(xs,
+    strconv.Itoa)` fails with `undefined type for U`, and a func literal
+    argument infers the wrong type. Instantiate explicitly:
+    `mapOf[int, string](xs, strconv.Itoa)`.
+- yaegi v2 (a rewrite on go/types and a bytecode VM) has none of the
+  language limits above and runs element's sources unmodified, but it
+  cannot run in a browser yet: it has no standard library types for
+  js/wasm ([traefik/yaegi#1787](https://github.com/traefik/yaegi/issues/1787)).
+  N-034 in `ai_docs/todo/next-list.md` records the trial and what moving
+  to v2 would take.
 - Available stdlib in user programs: bytes, errors, fmt, html, io, math,
   math/rand, path/filepath, regexp, runtime, sort, strconv, strings, sync,
   sync/atomic, time, unicode, unicode/utf8, encoding/base64, encoding/json

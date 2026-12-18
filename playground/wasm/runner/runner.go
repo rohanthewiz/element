@@ -105,6 +105,12 @@ func buildGopathFS() (fstest.MapFS, error) {
 // under it (see the rewrite below). Each rewrite must apply — a silent no-op would
 // surface later as a confusing interpreter error, so unmatched patterns fail
 // the build of the virtual filesystem instead.
+//
+// yaegi v2 (github.com/traefik/yaegi/v2) needs none of this, nor the
+// min/max shim above: natively it runs element's sources unmodified, with
+// real debug creation locations. It cannot run in the browser yet, because it
+// has no standard library types for js/wasm (traefik/yaegi#1787). N-034 in
+// ai_docs/todo/next-list.md records the trial.
 func elementCompat(name string, data []byte) ([]byte, error) {
 	if name != "element_debug.go" {
 		if bytes.Contains(data, []byte("//go:embed")) || containsBuiltin(data) {
