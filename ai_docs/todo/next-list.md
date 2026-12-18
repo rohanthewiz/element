@@ -36,17 +36,18 @@ Seeded 2026-12-14 (`2026-1214-1403-next-list-seed`) from all 10 session docs (`2
   section** (Closed, Non-goals, or one of the three).
 - **Open, Validate and Roadmap stay in ID order.**
 
-**Next ID:** N-035
+**Next ID:** N-036
 
 ## Open
 
-- **N-033** · raised `2026-1217-1754-n009-playground-gofmt` · value medium
-  **Run syntax errors get no line mark.** yaegi reports parse errors as
-  `_.go:4:13: …`, and `runner.errPosition` only parses a leading `line:col:`,
-  so a syntax error from `eleGo.run` has no `line` and the editor band
-  (N-005) stays off: only type/run errors are marked. Strip an optional
-  `<file>:` prefix (and show the message without the duplicated position).
-  `fmt` already marks syntax errors (N-009), so the two disagree today.
+- **N-035** · raised `2026-1218-1337-n033-run-error-marks` · value low
+  **Run panics get no line mark.** A panic in user code comes back as
+  `interp.Panic` with only the panic value as its message (`boom`), and its
+  position is only in stderr, one line per frame, innermost first:
+  `3:16: panic: main.f(...)` then `6:2: panic: main.main(...)`. The error box
+  shows that trace, so the reader can find the line, but the editor band
+  stays off. Mark the innermost frame in the user's file, skipping library
+  frames (check what one inside element looks like first).
 
 ## Validate
 
@@ -131,6 +132,18 @@ or Validate when it is next.
 
 Closures before the seed are recorded in the session docs.
 
+- **N-033** · raised `2026-1217-1754-n009-playground-gofmt` · closed
+  2026-12-18, `2026-1218-1337-n033-run-error-marks` — yaegi returns a syntax error as go/parser's
+  `scanner.ErrorList` (file `_.go`), so the fix reads the structured
+  position, not the text. `runner.splitErrPosition`, shared by `Run` and
+  `Format`, takes the first entry's position when it is in the user's file
+  (or a leading `line:col: ` in yaegi's own errors) and returns the message
+  without it. Only the user's file name is stripped, so a library file's
+  error never marks a user line. Type errors no longer print their position
+  twice, and run and fmt now give the same line and words. Pinned by runner
+  unit tests and a new `check.js` errors phase (native, run = fmt, wasm =
+  native), which fails on the old runner. Headless Chrome: 11 checks pass
+  (band and text in both editors, fmt agreement, band off once fixed).
 - **N-028** · raised `2026-1214-1434-relia-perf-phase3` · closed
   2026-12-17, `2026-1217-1947-n028-yaegi-switch-upstream` — filed as
   traefik/yaegi#1789, with a fix to `interp/cfg.go` and a `_test/switch41.go`
